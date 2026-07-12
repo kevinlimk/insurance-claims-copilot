@@ -1,0 +1,3 @@
+# Core — populated incrementally as each phase is built.
+# Phase 1: no runtime deps yet beyond stdlib.
+pandas
