@@ -14,7 +14,7 @@ Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-
 
 ## Data
 
-- [CMS DE-SynPUF](https://www.cms.gov/data-research/statistics-trends-reports/medicare-claims-synthetic-public-use-files) — synthetic Medicare claims (inpatient, outpatient, carrier, prescription drug events), explicitly created by CMS for development/research use without real beneficiary data.
+- [CMS DE-SynPUF](https://www.cms.gov/data-research/statistics-trends-reports/medicare-claims-synthetic-public-use-files) — synthetic Medicare claims (Sample 1 of 20: beneficiary summary, inpatient, outpatient, prescription drug events), explicitly created by CMS for development/research use without real beneficiary data. Carrier (physician/professional) claims are intentionally excluded — see `src/ingestion/download_synpuf.py` for why.
 - ICD-10-CM code descriptions (CMS/NCHS, public domain).
 - HCPCS Level II code descriptions (CMS, public domain).
 - **Note:** This project does not bundle CPT codes/descriptions, which are copyrighted by the AMA. HCPCS Level II and ICD-10 are used instead for any redistributed code reference data.
@@ -54,9 +54,10 @@ cd insurance-claims-copilot
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+python -m src.ingestion.download_synpuf
 ```
 
-_(Data download and rebuild instructions will be added in `src/ingestion/README.md` once Phase 2 lands.)_
+This downloads and extracts CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/`, which is gitignored. The script skips files already downloaded, so re-running it is safe.
 
 ## Evaluation Results
 
@@ -64,8 +65,8 @@ _(table to be added once Phase 12 lands)_
 
 ## Roadmap / Build Phases
 
-- [ ] Phase 1 — Environment & repo setup
-- [ ] Phase 2 — Data acquisition (CMS DE-SynPUF)
+- [x] Phase 1 — Environment & repo setup
+- [x] Phase 2 — Data acquisition (CMS DE-SynPUF)
 - [ ] Phase 3 — Data cleaning & exploration
 - [ ] Phase 4 — Reference knowledge base construction
 - [ ] Phase 5 — Synthetic unstructured claim notes
