@@ -22,6 +22,13 @@ Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-
 
 Raw and processed data files are **not committed to this repo** (see `.gitignore`) — see the Setup section below for how to fetch and rebuild them locally.
 
+## Design Decisions
+
+Every non-obvious design/scope decision (why Carrier Claims were dropped,
+why chronic condition flags needed remapping, why RAG is scoped to one
+tool rather than the whole agent, etc.) is logged with reasoning and
+rejected alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
 ## Architecture
 
 _(diagram to be added in `docs/` once Phase 13 lands)_
