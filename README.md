@@ -80,7 +80,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 2 — Data acquisition (CMS DE-SynPUF)
 - [x] Phase 3 — Data cleaning & exploration
 - [x] Phase 4 — Reference knowledge base construction
-- [ ] Phase 5 — Synthetic unstructured claim notes
+- [x] Phase 5 — Synthetic unstructured claim notes (30-note pilot batch; see `docs/DECISIONS.md` ADR-023 for how it was generated and the scaling path)
 - [ ] Phase 6 — Structured data store (SQL tool backend)
 - [ ] Phase 7 — Embeddings & vector store
 - [ ] Phase 8 — RAG retrieval pipeline

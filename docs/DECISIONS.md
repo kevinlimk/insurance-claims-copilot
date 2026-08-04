@@ -487,3 +487,70 @@ of `data/reference/guidelines/` (rejected because Phase 7/8's embedding
 pipeline should read them from a `data/` path consistent with how it'll
 eventually also read any real reference corpus, not a docs folder meant
 for project documentation).
+
+---
+
+## ADR-023: Pilot batch of 30 claim notes generated via an interactive Claude session, not the API
+
+**Phase:** 5 — Synthetic unstructured claim notes
+
+**Context:** No `ANTHROPIC_API_KEY` was available in this environment
+when Phase 5 was started. Rather than block the phase entirely, the
+pipeline was split into two genuinely separable parts: (1) sampling
+claims, decoding their codes via the Phase 4 reference tables, and
+constructing the grounding-constrained prompt for each — all
+deterministic, reusable code with no LLM call in it — and (2) the actual
+note generation step.
+
+**Decision:** Part (1) was built as real, reusable pipeline code
+(`src/generation/generate_claim_notes.py`), run to produce 30 actual
+prompts from real sampled claims. Part (2), for this first pilot batch
+only, was performed by Claude directly inside the development session
+(reading each constructed prompt and writing note text under the same
+grounding constraint), then merged back via a small script
+(`src/generation/merge_pilot_notes.py`).
+
+**Why:** This keeps the parts of Phase 5 that matter for "did you build a
+real pipeline" (sampling, decoding, prompt construction, the grounding
+constraint itself) as genuine reusable code, rather than blocking on
+credentials or fabricating a fake pipeline run. `call_api()` in
+`generate_claim_notes.py` is already wired to call the real Anthropic API
+the moment a key is set — the pilot batch's generation method is
+recorded per-record (`generation_method` column) so it's never ambiguous
+which notes came from which path, and regenerating/scaling up later
+requires no pipeline changes, just an API key.
+
+**Honest framing for an interview:** this pilot batch was hand-generated
+by an LLM in an interactive session under the same constraints the
+script enforces — not an automated, unattended pipeline run. That
+distinction should be stated plainly if asked, not blurred.
+
+---
+
+## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
+
+**Phase:** 5 — Synthetic unstructured claim notes
+
+**Context:** While writing the pilot batch of claim notes, several
+sampled claims showed internally contradictory demographic/diagnosis
+combinations - e.g. a beneficiary coded `male` with a diagnosis of
+"acquired absence of both cervix and uterus," another male beneficiary
+with "noninflammatory disorders of cervix," and a `female` beneficiary
+with "benign prostatic hypertrophy without obstruction."
+
+**Decision:** Notes for these claims state the coded diagnosis as-is,
+without commentary or invented explanation for the contradiction - per
+the hard grounding constraint (ADR-011), the note generation step is not
+permitted to resolve or explain away inconsistencies in the source data,
+only to narrate what's actually coded.
+
+**Why/Verification:** This is very likely a real characteristic of how
+CMS synthesized DE-SynPUF (marginal distributions preserved per-field,
+not full cross-field clinical/demographic coherence) rather than a bug in
+our pipeline - consistent with the same root cause already identified in
+ADR-021 (mislabeled procedure code slots). Not "fixed," because there's
+nothing to fix on our end: the sex field and diagnosis field are both
+being passed through faithfully from the source data. Worth being able
+to name this proactively if asked "did you check your data for internal
+consistency" - yes, and here's a specific example of what wasn't
+consistent and why that's expected for this dataset.
