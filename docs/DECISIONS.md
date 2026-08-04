@@ -581,6 +581,63 @@ rather than trusting either one in isolation is what caught it.
 
 ---
 
+## ADR-026: Chroma with its default embedding function, no API key needed
+
+**Phase:** 7 — Embeddings & vector store
+
+**Decision:** Use Chroma as the vector store, with its bundled default
+embedding function (a small ONNX model it downloads automatically) rather
+than an API-based embedding model (OpenAI, Voyage).
+
+**Why:** Same reasoning as Phase 5's API-key situation - no key was
+configured in this environment, and this avoids blocking on one. Unlike
+Phase 5, this isn't even a workaround: a local embedding model is a
+completely standard, often-preferred choice for a corpus this size (20
+chunks from 4 short docs), with zero marginal cost and no external
+dependency at query time. Chroma itself needed no evaluation against
+alternatives - it was already anticipated in the project's `.gitignore`
+from Phase 1.
+
+**Chunking:** Split by markdown `##` section headers rather than a
+generic fixed-size/sliding-window chunker, since the corpus is small and
+every doc already uses consistent section structure (Purpose, Criteria,
+Recommended Action, Rationale) - section boundaries are more semantically
+coherent chunks than arbitrary character windows for this specific
+corpus shape.
+
+---
+
+## ADR-027: Markdown tables must be flattened to prose before embedding
+
+**Phase:** 7 — Embeddings & vector store
+
+**Context:** Testing retrieval quality with real queries (not just
+confirming the build script ran) surfaced a genuine problem: a query
+semantically matching the high-cost-claimant tier table's content
+("what tier is a beneficiary in if their cost is very high?") didn't
+return that chunk (`Risk Tiers`) in the top 5 results at all.
+
+**Investigation:** Inspected the raw chunk text - it was the unmodified
+markdown table (`| Tier | Criteria | ... |`, `|---|---|---|`, `**Low**`).
+Markdown table syntax (pipes, dashes, bold markers) is noise to a
+sentence-embedding model trained mostly on natural prose; it dilutes the
+semantic signal relative to the same information written as sentences.
+
+**Decision:** Added `flatten_markdown_tables()` to the chunking pipeline,
+converting each table row into a sentence (`"Tier: Low; Criteria: ...;
+Recommended Action: ..."`) using the header cells as labels, applied
+before embedding.
+
+**Verification:** Rebuilt the vector store and re-ran the same query.
+`Risk Tiers` moved from outside the top 5 to rank 3 of 3 - meaning it
+would now actually be included in a top-3 retrieval passed to the LLM,
+where before it wouldn't have reached the agent's context at all for
+this class of question. This is exactly the kind of RAG failure mode
+that "the script ran successfully" would never catch - only testing
+actual retrieval quality against real queries surfaced it.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes

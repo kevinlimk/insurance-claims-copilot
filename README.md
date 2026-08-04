@@ -67,9 +67,10 @@ python -m src.cleaning.clean_synpuf
 python -m src.ingestion.download_reference
 python -m src.cleaning.clean_reference
 python -m src.database.build_db
+python -m src.rag.build_vector_store
 ```
 
-The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The last builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. All scripts skip/overwrite deterministically, so re-running them is safe.
+The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The next builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. The last chunks the guideline docs by section and embeds them into a Chroma vector store at `data/processed/chroma_db/` — the retrieval half of Phase 8/9's document-search tool — using Chroma's bundled local embedding model (no API key needed). All scripts skip/overwrite deterministically, so re-running them is safe.
 
 ## Evaluation Results
 
@@ -83,7 +84,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 4 — Reference knowledge base construction
 - [x] Phase 5 — Synthetic unstructured claim notes (30-note pilot batch; see `docs/DECISIONS.md` ADR-023 for how it was generated and the scaling path)
 - [x] Phase 6 — Structured data store (SQL tool backend)
-- [ ] Phase 7 — Embeddings & vector store
+- [x] Phase 7 — Embeddings & vector store
 - [ ] Phase 8 — RAG retrieval pipeline
 - [ ] Phase 9 — Agentic tool-use layer
 - [ ] Phase 10 — Classical risk model as a tool

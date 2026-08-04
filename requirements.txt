@@ -21,3 +21,7 @@ anthropic
 
 # Phase 6: structured SQL data store
 duckdb
+
+# Phase 7: embeddings & vector store
+chromadb
+pyyaml
