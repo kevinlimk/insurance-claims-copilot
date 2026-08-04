@@ -38,6 +38,8 @@ Planned flow: user question → agent decides retrieval vs. SQL tool vs. risk-mo
 
 The retrieval half (Phase 8, `src/rag/retrieve.py`) is runnable now: `python -m src.rag.retrieve "your question"` embeds the query, retrieves the top-k guideline chunks, and either calls the Anthropic API (if `ANTHROPIC_API_KEY` is set) or prints the constructed grounding prompt. Distances above a threshold short-circuit to an explicit "I don't have information on that" response before any LLM call, rather than relying solely on the model to notice irrelevant context.
 
+The agent layer (Phase 9, `src/agent/`) wires the SQL store and RAG retrieval together as tools via the Anthropic API's native tool-use — `python -m src.agent.agent "your question"` runs the full multi-turn loop when `ANTHROPIC_API_KEY` is set. `predict_risk` (Phase 10) isn't registered yet; `src/agent/tools.py`'s `TOOL_DISPATCH` is built to add it with no changes to the orchestration loop once it exists. The SQL tool opens its DuckDB connection `read_only=True` and caps result rows — a minimum safeguard, not the full guardrail set Phase 11 will add.
+
 ## Project Structure
 
 ```
@@ -88,7 +90,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 6 — Structured data store (SQL tool backend)
 - [x] Phase 7 — Embeddings & vector store
 - [x] Phase 8 — RAG retrieval pipeline
-- [ ] Phase 9 — Agentic tool-use layer
+- [x] Phase 9 — Agentic tool-use layer (2 of 3 tools — `predict_risk` pending Phase 10)
 - [ ] Phase 10 — Classical risk model as a tool
 - [ ] Phase 11 — Guardrails
 - [ ] Phase 12 — Evaluation harness

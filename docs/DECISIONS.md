@@ -699,6 +699,90 @@ unattended run of the full loop has happened yet.
 
 ---
 
+## ADR-030: Agent uses native tool-use, not fine-tuning; only 2 of 3 tools registered
+
+**Phase:** 9 — Agentic tool-use layer
+
+**Decision:** Tool selection is driven entirely by tool descriptions
+(`src/agent/tools.py`) and the system prompt (`src/agent/agent.py`) via
+the Anthropic API's native tool-use/function-calling - no fine-tuning
+involved. Only `search_reference_docs` and `query_claims_db` are
+registered; `predict_risk` is not, because Phase 10 hasn't been built.
+
+**Why no fine-tuning:** Frontier models already have tool-use built in
+from the provider's training; what actually needs engineering is the
+tool description quality and the agentic loop structure (call, observe,
+decide again), not a custom-trained router. Fine-tuning a model
+specifically for tool routing is a legitimate production pattern at
+scale, but would need a labeled dataset and training infra this project
+has no use for at its volume - naming why it wasn't used matters as much
+as the choice itself if asked.
+
+**Why not stub out `predict_risk`:** A fake tool that always errors or
+returns placeholder data would misrepresent what this system can
+currently do. The dispatch architecture (`TOOL_DISPATCH`, a dict of
+name -> callable) is built to add a third entry with no changes to the
+orchestration loop once Phase 10 exists.
+
+---
+
+## ADR-031: Read-only DuckDB connection as Phase 9's minimum viable guardrail
+
+**Phase:** 9 — Agentic tool-use layer
+
+**Context:** `query_claims_db` executes arbitrary agent-generated SQL
+text directly against a real database file. Phase 11 ("Guardrails") is
+a separate, later phase - but shipping this tool with zero protection
+until Phase 11 lands would be irresponsible even for a local portfolio
+demo.
+
+**Decision:** Open the DuckDB connection with `read_only=True`. Verified
+directly, not assumed: attempting `DROP TABLE beneficiary` through the
+tool raises `InvalidInputException: ... database ... attached in
+read-only mode`, confirming the connection-level protection actually
+works, not just that the flag was set.
+
+**Why this isn't "doing Phase 11 early":** This is the minimum needed for
+Phase 9 to exist responsibly (no writes/DDL possible at all), not the
+full guardrail set. Row limits (`MAX_ROWS = 200`, also added here since
+an unbounded agent-generated query is its own risk) and query timeouts
+are lightweight extras included now; broader guardrails (blocking
+expensive query patterns, rate limiting, input validation on the
+document-search tool) remain Phase 11's scope.
+
+---
+
+## ADR-032: Phase 9 validated via a real multi-tool trace, generation still interactive
+
+**Phase:** 9 — Agentic tool-use layer
+
+**Decision:** Same pattern as Phases 5 and 8: with no `ANTHROPIC_API_KEY`
+available, `run_agent()`'s orchestration loop can't run automatically,
+but every component it depends on was built and tested for real -
+`build_tool_schemas()`, `_schema_description()`, and both dispatch
+functions were run directly against the actual database and vector
+store, not mocked.
+
+**Verification:** Manually walked through the "combine" scenario
+sketched early in this project (CHF SQL lookup + guideline retrieval)
+for two real beneficiaries: one with a single CHF admission (correctly
+does not meet the elevated-risk threshold - the reasoning did not assume
+the question's premise) and one with 5 real CHF admissions spanning
+2007-2009 (correctly meets the 2-admissions-in-12-months criterion,
+checked against the actual admission dates, not just cited the
+threshold). Both used the real `query_claims_db`/`search_reference_docs`
+functions end to end; only the top-level tool-selection decision and
+final synthesis were performed interactively rather than by the live
+API loop.
+
+**Honest framing for an interview:** the tool schemas, dispatch
+functions, safety measures, and system prompt are real and independently
+verified; the actual multi-turn agentic loop (the model autonomously
+deciding to call two tools in sequence via the API) has not yet been run
+unattended. That's the one piece still gated on an API key.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes
