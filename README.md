@@ -17,6 +17,7 @@ Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-
 - [CMS DE-SynPUF](https://www.cms.gov/data-research/statistics-trends-reports/medicare-claims-synthetic-public-use-files) — synthetic Medicare claims (Sample 1 of 20: beneficiary summary, inpatient, outpatient, prescription drug events), explicitly created by CMS for development/research use without real beneficiary data. Carrier (physician/professional) claims are intentionally excluded — see `src/ingestion/download_synpuf.py` for why.
 - ICD-9-CM code descriptions (CMS, public domain; this 2008-2010 claims data predates the US ICD-10 transition in 2015).
 - HCPCS Level II code descriptions sourced from a current CMS file, since no downloadable 2010-era master file remains available — see [`docs/DECISIONS.md`](docs/DECISIONS.md) for the measured coverage gap this creates.
+- [Synthetic underwriting guideline documents](data/reference/guidelines/) — the actual RAG corpus for Phase 8. Explicitly disclosed as illustrative/synthetic in each file's frontmatter, not a real insurer's proprietary policy — informed by publicly known concepts (CMS's Hospital Readmissions Reduction Program, standard chronic-care-management measures).
 - **Note:** This project does not bundle CPT codes/descriptions, which are copyrighted by the AMA. HCPCS Level II and ICD-9-CM are used instead for any redistributed code reference data.
 - Claim narrative text in this project is LLM-synthesized (grounded in real synthetic claim codes) for portfolio purposes — no real claim notes exist in any public dataset. This is disclosed, not hidden.
 
@@ -78,7 +79,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 1 — Environment & repo setup
 - [x] Phase 2 — Data acquisition (CMS DE-SynPUF)
 - [x] Phase 3 — Data cleaning & exploration
-- [ ] Phase 4 — Reference knowledge base construction
+- [x] Phase 4 — Reference knowledge base construction
 - [ ] Phase 5 — Synthetic unstructured claim notes
 - [ ] Phase 6 — Structured data store (SQL tool backend)
 - [ ] Phase 7 — Embeddings & vector store

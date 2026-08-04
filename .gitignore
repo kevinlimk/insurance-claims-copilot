@@ -16,13 +16,21 @@ env/
 .env.*
 *.key
 
-## Data — never commit raw or processed claims/reference data, even synthetic/public-domain
+## Data — never commit downloaded/derived claims or code-reference data,
+## even synthetic/public-domain (see docs/DECISIONS.md ADR-000)
 data/raw/*
 data/processed/*
 data/reference/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/reference/.gitkeep
+
+## Exception: guideline docs under data/reference/guidelines/ are original
+## content authored for this project (not downloaded/derived data), and
+## are the actual RAG corpus - kept in git so they're visible/reviewable
+## as a project artifact. See docs/DECISIONS.md ADR-022.
+!data/reference/guidelines/
+!data/reference/guidelines/*.md
 
 ## Vector store / local DB files
 *.duckdb

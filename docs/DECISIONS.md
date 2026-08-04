@@ -452,3 +452,38 @@ procedure performed," and Phase 9's agent could cite it the same way.
 Re-ran Phase 3's cleaning after the fix; inpatient procedure code coverage
 against the reference table went from 38.0% to 99.7%, confirming the
 diagnosis.
+
+---
+
+## ADR-022: Guideline docs are a deliberate exception to "never commit data"
+
+**Phase:** 4 — Reference knowledge base
+
+**Context:** ADR-000 established a blanket rule: never commit anything
+under `data/` to git, including synthetic/public-domain data, to avoid
+having to adjudicate exceptions file-by-file.
+
+**Decision:** Carve out one explicit, narrow exception: the synthetic
+underwriting guideline documents in `data/reference/guidelines/*.md` ARE
+committed to git, via a negation rule added to `.gitignore` (verified
+working with `git add`, not just assumed from `git check-ignore` output,
+which can be misleading with negation patterns).
+
+**Why:** These guideline docs are categorically different from everything
+else `data/` holds. Everything else there is downloaded or derived from
+an external source (CMS claims, CMS code references) and is correctly
+excluded so the repo stays small and reproducible-by-script. The
+guideline docs are original content authored specifically for this
+project — they *are* the RAG corpus, not a byproduct of fetching one. If
+they stayed gitignored, anyone reviewing the GitHub repo (an interviewer,
+a recruiter) would see a description of a RAG system with no visible
+corpus to inspect, which undercuts the whole point of having this be a
+reviewable portfolio artifact.
+
+**Alternatives rejected:** Keeping the blanket rule with no exceptions
+(simpler, but hides the one thing in `data/` most worth being able to
+read directly in the repo); moving the guideline docs to `docs/` instead
+of `data/reference/guidelines/` (rejected because Phase 7/8's embedding
+pipeline should read them from a `data/` path consistent with how it'll
+eventually also read any real reference corpus, not a docs folder meant
+for project documentation).
