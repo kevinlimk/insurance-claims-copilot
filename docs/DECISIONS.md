@@ -3,9 +3,37 @@
 Lightweight ADR (architecture decision record) log for this project. Each
 entry captures a decision, why it was made, and what alternatives were
 rejected — written to be defensible in an interview, not just a changelog.
+This includes decisions that look "obvious" in hindsight (library choices,
+standard conventions), not only surprising ones — the goal is to never be
+caught flat-footed by a "why did you..." question, however basic.
 
 Entries are numbered in the order decided, not necessarily the order they
 appear in the roadmap.
+
+---
+
+## ADR-000: Never commit raw or processed data to git, even synthetic/public data
+
+**Phase:** 1 — Environment & repo setup
+
+**Decision:** `data/raw/*` and `data/processed/*` are gitignored; only
+`.gitkeep` placeholders are committed. All data is fetched/rebuilt by
+scripts, never stored as binary blobs in the repo.
+
+**Why:** This is standard practice regardless of whether the data is
+sensitive — it keeps the repo small and makes "how do I get the data"
+reproducible-by-script rather than reproducible-by-downloading-a-large-
+binary-from-git-history. It's also the correct default reflex even though
+DE-SynPUF itself is CMS-published synthetic data with no real PHI, since
+later phases pull other reference data (e.g., CPT code descriptions,
+deliberately excluded — see README — because they're copyrighted by the
+AMA) where blanket "never commit data" is the safer default than deciding
+file-by-file.
+
+**Alternatives rejected:** Committing small reference files (e.g., ICD/
+HCPCS lookup tables) directly since they're small and public-domain —
+rejected in favor of one consistent rule for the whole `data/` directory,
+so there's never an ambiguous case to adjudicate later.
 
 ---
 
@@ -234,3 +262,93 @@ right by chance, but nothing computed it. This is a known agentic-RAG
 failure mode (ungrounded post-hoc narration) worth naming proactively in
 an interview as evidence of production-grade thinking rather than
 demo-grade.
+
+---
+
+## ADR-013: Use `requests` over stdlib `urllib` for downloads
+
+**Phase:** 2 — Data acquisition
+
+**Decision:** Add `requests` as a dependency for `download_synpuf.py`
+rather than using `urllib.request` from the standard library.
+
+**Why:** `requests` gives a materially cleaner streaming-download API
+(`stream=True` + `iter_content()` for large files without loading them
+fully into memory) and simpler error handling (`raise_for_status()`)
+than the boilerplate `urllib` would need for the same behavior. The
+project already depends on pandas/numpy, so one more well-maintained,
+ubiquitous dependency is a negligible cost against meaningfully more
+readable code.
+
+**Alternatives rejected:** stdlib `urllib.request` — avoids one
+dependency, but the extra boilerplate for streaming and redirects wasn't
+worth it for a script this short and this often re-read.
+
+---
+
+## ADR-014: Send a browser-like User-Agent header on CMS download requests
+
+**Phase:** 2 — Data acquisition
+
+**Context:** Requests to CMS's download URLs with no `User-Agent` header
+(or a generic script default) fail, even though the files themselves are
+public with valid, stable URLs.
+
+**Decision:** Set an explicit `User-Agent` header
+(`"Mozilla/5.0 (insurance-claims-copilot data ingestion)"`) on every
+download request.
+
+**Why:** Discovered directly by testing raw requests against the CMS URLs
+before finalizing the script — CMS's servers appear to reject requests
+lacking a recognizable User-Agent, a common basic anti-scraper heuristic.
+This isn't a stylistic choice; without it, the script doesn't work at all.
+
+---
+
+## ADR-015: Downloads are idempotent — skip files already present on disk
+
+**Phase:** 2 — Data acquisition
+
+**Decision:** `download()` checks whether the destination zip already
+exists before fetching, and skips re-downloading if so.
+
+**Why:** Re-running the ingestion script — after adding a file to the
+manifest, recovering from an interrupted run, or just re-verifying
+everything's in place — shouldn't re-fetch multi-hundred-MB files that are
+already there. Makes the script safe to run repeatedly during
+development, which matters in practice: it was re-run at least twice
+already while iterating on the file manifest.
+
+**Alternatives rejected:** Always re-download (simplest code, wastes
+bandwidth/time on every re-run); checksum-verify before skipping (more
+robust against partial/corrupt files, but unnecessary complexity for
+files sourced from a single stable, trusted government host).
+
+---
+
+## ADR-016: Use `pyarrow` as the Parquet engine
+
+**Phase:** 3 — Cleaning
+
+**Decision:** Add `pyarrow` as a dependency to support `DataFrame.to_parquet()`.
+
+**Why:** pandas has no built-in Parquet writer — it requires either
+`pyarrow` or `fastparquet` as a backend. `pyarrow` is pandas' documented
+default/recommended engine and the more actively maintained of the two,
+so it was the default choice rather than an evaluated tradeoff.
+
+---
+
+## ADR-017: Separate `src/ingestion/` and `src/cleaning/` into distinct packages
+
+**Phase:** 2 / 3 — Data acquisition / Cleaning
+
+**Decision:** Keep "fetch raw files" (`src/ingestion/download_synpuf.py`)
+and "parse/type/consolidate" (`src/cleaning/clean_synpuf.py`) as separate
+modules rather than one combined script.
+
+**Why:** Matches the project structure already declared in the README
+(ingestion / rag / agent / eval as distinct concerns), and means each
+concern can be re-run, tested, or replaced independently — e.g., fixing a
+bug in the cleaning logic and re-running it doesn't require re-downloading
+776MB of source data.
