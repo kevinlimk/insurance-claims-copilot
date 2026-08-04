@@ -21,18 +21,18 @@ from pathlib import Path
 
 import duckdb
 
+from src.agent.guardrails import run_query_with_timeout, validate_sql
 from src.model.predict import get_feature_importance, predict_risk
 from src.rag.retrieve import answer as rag_answer
 
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "insurance_claims.duckdb"
 
-# A read-only connection is a real, minimal safeguard, not a formality:
-# this tool executes arbitrary agent-generated SQL text directly against
-# a real database file. read_only=True blocks any write/DDL statement at
-# the connection level regardless of what the agent generates. The fuller
-# guardrail set (row limits, query timeouts, blocking expensive patterns)
-# is Phase 11's job - this is the minimum that has to exist before this
-# tool can be responsibly wired up at all.
+# This tool executes arbitrary agent-generated SQL text directly against a
+# real database file. read_only=True (Phase 9) turned out NOT to be
+# sufficient on its own - see docs/DECISIONS.md ADR-036 for how COPY
+# actually exfiltrated the full beneficiary table to disk despite it.
+# guardrails.py adds the additional layers (external-access disabled,
+# statement allowlist, query timeout) verified to close that gap.
 MAX_ROWS = 200
 
 
@@ -53,14 +53,15 @@ def _schema_description() -> str:
 
 def query_claims_db(sql: str) -> dict:
     """Execute a read-only SQL query against the claims database."""
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    validate_sql(sql)
+    con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": False})
     try:
-        result = con.sql(sql)
-        columns = result.columns
-        rows = result.limit(MAX_ROWS).fetchall()
+        columns, rows = run_query_with_timeout(con, sql)
+        truncated = len(rows) > MAX_ROWS
+        rows = rows[:MAX_ROWS]
     finally:
         con.close()
-    return {"columns": columns, "rows": rows, "row_count": len(rows), "truncated": len(rows) == MAX_ROWS}
+    return {"columns": columns, "rows": rows, "row_count": len(rows), "truncated": truncated}
 
 
 def search_reference_docs(query: str) -> dict:

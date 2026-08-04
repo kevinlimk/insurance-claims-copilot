@@ -890,6 +890,63 @@ interview, rather than being caught off guard by it.
 
 ---
 
+## ADR-036: `read_only=True` alone did not prevent data exfiltration - closed with three independent layers
+
+**Phase:** 11 — Guardrails
+
+**Context:** Before adding anything, tested what Phase 9's `read_only=True`
+DuckDB connection actually blocked, rather than assume it covered
+everything a malicious or careless agent-generated query could do.
+
+**Finding (the important one):** `COPY beneficiary TO '/tmp/exfiltrated.csv'`
+executed successfully through `query_claims_db` and wrote the *entire*
+beneficiary table (59.5MB, all 343,644 rows) to disk. The tool's dispatch
+code happened to raise an `AttributeError` on a subsequent line (calling
+`.limit()` on the `None` result `COPY` returns) - which looked like the
+query had failed/been blocked, but the file was already written before
+that line ran. Checking only "did an exception get raised" would have
+produced a false sense of safety here; the fix required checking the
+filesystem directly. `PRAGMA database_list` was also not blocked and
+disclosed the database's absolute file path (low severity here, but a
+real information-disclosure gap in the same category).
+
+**Decision:** Three independent layers, each verified separately rather
+than assumed to cover for the others:
+1. `enable_external_access=False` on the connection - blocks COPY/ATTACH/
+   file and network I/O at the DuckDB engine level. Verified: the same
+   COPY attempt now raises `PermissionException` and writes nothing.
+2. A statement-prefix allowlist (`guardrails.py`, `validate_sql()`) -
+   only strings starting with `SELECT`/`WITH` (after stripping leading
+   comments) reach DuckDB at all. Closes `PRAGMA` and anything else layer
+   1 doesn't happen to cover, without needing to enumerate every
+   dangerous command DuckDB might add.
+3. A wall-clock query timeout (`run_query_with_timeout()`, 10s default)
+   using a watchdog thread + `con.interrupt()`. Verified against a
+   genuinely expensive query (`SELECT COUNT(*) FROM rx a, rx b` - a
+   5.5M x 5.5M cross join DuckDB's own progress bar estimated would take
+   minutes): correctly interrupted at the timeout, and the connection
+   remained usable for subsequent queries afterward.
+
+**Why this matters more than it might look:** This is the difference
+between "I added a guardrails phase because the roadmap said to" and "I
+tested my own system's claimed safety property, found it was false, and
+fixed it with verified layers." The read-only flag *looked* like it
+should be sufficient - `COPY`/`PRAGMA` aren't writes to the attached
+database in the way `DROP`/`INSERT` are - and it would have been easy to
+mark Phase 9's ADR-031 as "done" without ever finding this. Worth
+naming directly if asked about this project's security posture: the
+guardrail that mattered most wasn't designed in from a threat-modeling
+exercise, it was found by actually attacking the tool.
+
+**Not covered by this phase (explicitly out of scope, not silently
+skipped):** rate limiting / cost controls beyond the existing `max_turns`
+loop cap (Phase 9); guardrails on `search_reference_docs` or the risk-
+model tools, which have a much smaller attack surface (no arbitrary
+code/query execution) and weren't tested as adversarially here; a formal
+threat model beyond the SQL tool. Logged as a gap, not assumed handled.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes

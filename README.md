@@ -42,6 +42,8 @@ The agent layer (Phase 9, `src/agent/`) wires the SQL store, RAG retrieval, and 
 
 The risk model (Phase 10, `src/model/`) predicts whether a beneficiary's **2010** cost lands in the high-cost tier (>=90th percentile), trained only on **2008-2009** features to avoid leakage. Run `python -m src.model.train` to rebuild it (test AUC-ROC 0.739). `predict_risk` and `get_feature_importance` are separate tools deliberately — the agent is required to call the latter (real computed SHAP values) rather than narrate a guess when asked what's driving a score. See `docs/DECISIONS.md` for a real SHAP investigation (a counterintuitive negative attribution for a highly-correlated feature, resolved by checking SHAP's additivity guarantee rather than assuming a bug).
 
+Phase 11's guardrails (`src/agent/guardrails.py`) exist because Phase 9's `read_only=True` connection turned out **not** to be sufficient on its own — tested directly rather than assumed, `COPY beneficiary TO '/tmp/x.csv'` actually wrote the full table to disk before an unrelated line of code happened to raise an exception that looked like a block. Closed with three independently-verified layers: `enable_external_access=False` (blocks COPY/ATTACH/file I/O), a SELECT/WITH-only statement allowlist (closes `PRAGMA` and anything engine-level config doesn't cover), and a wall-clock query timeout via `con.interrupt()` (verified against a real 5.5M×5.5M cross join). See `docs/DECISIONS.md` ADR-036.
+
 ## Project Structure
 
 ```
@@ -94,7 +96,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 8 — RAG retrieval pipeline
 - [x] Phase 9 — Agentic tool-use layer
 - [x] Phase 10 — Classical risk model as a tool
-- [ ] Phase 11 — Guardrails
+- [x] Phase 11 — Guardrails (SQL tool; RAG/risk-model tools and rate limiting not yet adversarially tested — see `docs/DECISIONS.md` ADR-036)
 - [ ] Phase 12 — Evaluation harness
 - [ ] Phase 13 — Interface, deployment, packaging
 
