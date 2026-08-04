@@ -638,6 +638,67 @@ actual retrieval quality against real queries surfaced it.
 
 ---
 
+## ADR-028: Distance-threshold short-circuit for out-of-scope questions
+
+**Phase:** 8 — RAG retrieval pipeline
+
+**Context:** Chroma's `query()` always returns the top-k nearest chunks
+regardless of whether any of them are actually relevant - there's no
+built-in "no good match" signal. Testing a deliberately out-of-scope
+question ("What is the copay for an MRI of the knee?" - nothing in the
+guideline corpus covers copays) confirmed this: it still returned 3
+chunks, just with visibly worse distances (1.29-1.36) than genuinely
+on-topic test queries (0.72-1.03).
+
+**Decision:** `answer()` checks the top chunk's distance against a
+threshold (`NO_MATCH_DISTANCE_THRESHOLD = 1.15`) before doing anything
+else. Above it, the function returns a fixed "I don't have information
+on that" message immediately - no prompt is built, no LLM is called.
+
+**Why:** This is a stronger guarantee against hallucination on
+out-of-scope questions than relying solely on the LLM to notice
+irrelevance from the passages in-context and refuse on its own; it also
+saves a wasted generation call. Verified directly: the copay query now
+short-circuits with the refusal message with no LLM call involved at
+all, while on-topic queries (CHF, diabetes) still flow through to prompt
+construction normally.
+
+**Honest limitation:** `1.15` is a placeholder, not a rigorously tuned
+threshold - it's based on separation observed across roughly five manual
+test queries, not a calibrated evaluation set. Phase 12 should replace it
+with a threshold tuned against real labeled query/relevance pairs. Stated
+explicitly in the code comment so this isn't mistaken for a validated
+number if asked about it later.
+
+---
+
+## ADR-029: Phase 8 loop validated by manually generating the two on-topic answers
+
+**Phase:** 8 — RAG retrieval pipeline
+
+**Decision:** Same approach as Phase 5 (ADR-023): with no
+`ANTHROPIC_API_KEY` available, `retrieve()` and `build_rag_prompt()` were
+built and run for real against the actual vector store, and the
+resulting prompts for two on-topic test queries (CHF case management
+criteria, diabetes monitoring expectations) were answered directly in
+the development session under the same grounding/citation constraints
+the prompt enforces, to validate the full retrieve-then-generate loop
+end to end.
+
+**Verification:** Both manually-generated answers cited the correct
+document/section for every claim and introduced no fact beyond what was
+in the retrieved passages. The out-of-scope query didn't need manual
+generation at all - it was correctly handled by ADR-028's threshold
+short-circuit before reaching the prompt-construction step.
+
+**Honest framing for an interview:** as with Phase 5, this validates the
+retrieval and prompt-construction logic genuinely, but the generation
+step itself was performed interactively, not via an automated API call -
+`call_api()` is wired and ready the moment a key is set, but no
+unattended run of the full loop has happened yet.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes

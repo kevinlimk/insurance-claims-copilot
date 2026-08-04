@@ -36,6 +36,8 @@ _(diagram to be added in `docs/` once Phase 13 lands)_
 
 Planned flow: user question → agent decides retrieval vs. SQL tool vs. risk-model tool (or combination) → grounded answer with citations.
 
+The retrieval half (Phase 8, `src/rag/retrieve.py`) is runnable now: `python -m src.rag.retrieve "your question"` embeds the query, retrieves the top-k guideline chunks, and either calls the Anthropic API (if `ANTHROPIC_API_KEY` is set) or prints the constructed grounding prompt. Distances above a threshold short-circuit to an explicit "I don't have information on that" response before any LLM call, rather than relying solely on the model to notice irrelevant context.
+
 ## Project Structure
 
 ```
@@ -85,7 +87,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 5 — Synthetic unstructured claim notes (30-note pilot batch; see `docs/DECISIONS.md` ADR-023 for how it was generated and the scaling path)
 - [x] Phase 6 — Structured data store (SQL tool backend)
 - [x] Phase 7 — Embeddings & vector store
-- [ ] Phase 8 — RAG retrieval pipeline
+- [x] Phase 8 — RAG retrieval pipeline
 - [ ] Phase 9 — Agentic tool-use layer
 - [ ] Phase 10 — Classical risk model as a tool
 - [ ] Phase 11 — Guardrails
