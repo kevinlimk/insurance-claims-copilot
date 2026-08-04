@@ -18,3 +18,6 @@ seaborn
 # ANTHROPIC_API_KEY is set to actually call the API; see docs/DECISIONS.md
 # ADR-023 for how the initial pilot batch was generated without it)
 anthropic
+
+# Phase 6: structured SQL data store
+duckdb

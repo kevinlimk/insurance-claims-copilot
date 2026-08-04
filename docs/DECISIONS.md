@@ -378,6 +378,9 @@ with no evaluated alternative (e.g. plotly was not needed since this
 notebook produces static, one-time exploratory plots, not an interactive
 dashboard).
 
+**Correction (Phase 6):** The 44.4% figure here was wrong - see ADR-025.
+The corrected figure is 47.3%.
+
 ---
 
 ## ADR-019: Use ICD-9-CM, not ICD-10-CM, for the reference knowledge base
@@ -524,6 +527,57 @@ requires no pipeline changes, just an API key.
 by an LLM in an interactive session under the same constraints the
 script enforces — not an automated, unattended pipeline run. That
 distinction should be stated plainly if asked, not blurred.
+
+---
+
+## ADR-025: DuckDB (Phase 6) and the SQL data store
+
+**Phase:** 6 — Structured data store
+
+**Decision:** Use DuckDB as the SQL tool backend, built by
+`src/database/build_db.py`, which loads the cleaned Parquet tables as-is
+plus normalized junction tables exploded from the list-valued diagnosis/
+procedure/HCPCS columns (`inpatient_diagnoses`, `outpatient_hcpcs`, etc.),
+and a `total_cost_per_beneficiary` view.
+
+**Why DuckDB:** Embedded, no server process, queries Parquet natively,
+and is the natural fit for a file-based "SQL tool" an agent calls
+directly - no infrastructure beyond the `.duckdb` file itself.
+
+**Why junction tables instead of querying the list columns directly:**
+DuckDB can query LIST columns (`UNNEST`, list functions), but an
+LLM-generated SQL query is far more likely to produce a correct simple
+join than to correctly use list functions inline. The junction tables are
+the intended query surface for Phase 9's agent; the list-column tables
+remain for pandas/Python consumers.
+
+**Verification finding — a real bug caught by cross-checking two
+independent implementations:** Building the `total_cost_per_beneficiary`
+view and comparing it against the EDA notebook's already-published
+90th-percentile/top-decile-share numbers (Phase 3, ADR-018) surfaced a
+disagreement: $26,240/47.3% (SQL) versus $28,330/44.4% (notebook).
+Investigated rather than assumed either was right: **12,982
+beneficiaries (11.2% of the population) have zero claims across
+inpatient, outpatient, and Rx entirely.** The notebook's `pd.concat`
+approach only unioned beneficiaries present in at least one cost
+groupby's index - true non-utilizers never appeared in any of the three
+groupbys, so they were silently excluded from the analysis rather than
+counted as $0. The SQL view was correct (it starts from `SELECT DISTINCT
+DESYNPUF_ID FROM beneficiary`, then `LEFT JOIN`s cost, so non-utilizers
+correctly show `total_cost = 0`).
+
+**Fix:** Reindexed the notebook's `total_cost` frame against the full
+beneficiary ID list before filling nulls with 0. Re-executed; the
+notebook's numbers now match the SQL view exactly. Also updated the
+`high_cost_claimant_management.md` guideline doc, which had cited the
+wrong 44.4% figure.
+
+**Why this matters:** Silently dropping ~11% of the population from a
+"total cost" analysis is exactly the kind of error that looks fine until
+someone builds a second, independent implementation of the same metric
+and the two disagree - which is what happened here. Cross-checking a
+metric across two different pipeline stages (notebook vs. SQL view)
+rather than trusting either one in isolation is what caught it.
 
 ---
 

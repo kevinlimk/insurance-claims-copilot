@@ -14,7 +14,7 @@ disclosure: >
 Claims cost is typically concentrated in a small share of a covered
 population — a pattern this project's own exploratory analysis confirmed
 (the top 10% of beneficiaries by total 2008-2010 cost accounted for
-44.4% of total spend; see `notebooks/01_eda.ipynb`). This guideline
+47.3% of total spend; see `notebooks/01_eda.ipynb`). This guideline
 defines how high-cost claimants are identified and what management
 response applies at each tier.
 
