@@ -1,12 +1,12 @@
 # Insurance Claims Copilot
 
-A retrieval-augmented, tool-using LLM assistant for insurance claims and underwriting questions — built on CMS's synthetic Medicare claims data (DE-SynPUF) plus public-domain ICD-10-CM and HCPCS code references.
+A retrieval-augmented, tool-using LLM assistant for insurance claims and underwriting questions — built on CMS's synthetic Medicare claims data (DE-SynPUF) plus public-domain ICD-9-CM and HCPCS code references (this data predates ICD-10).
 
 > Status: 🚧 Early build — see Phases below. This README is updated as each phase lands.
 
 ## Why This Project
 
-Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-10, HCPCS, NDC) and domain knowledge that's hard to search with keyword tools alone. This project explores whether a retrieval-augmented, agentic LLM system can answer natural-language questions by combining:
+Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-9, HCPCS, NDC) and domain knowledge that's hard to search with keyword tools alone. This project explores whether a retrieval-augmented, agentic LLM system can answer natural-language questions by combining:
 
 - **RAG** over code reference tables and underwriting guideline documents
 - **Agentic tool-use** — querying a structured claims database and invoking a classical ML risk model, not just retrieving text
@@ -15,9 +15,9 @@ Insurance underwriting and claims workflows involve messy, code-heavy data (ICD-
 ## Data
 
 - [CMS DE-SynPUF](https://www.cms.gov/data-research/statistics-trends-reports/medicare-claims-synthetic-public-use-files) — synthetic Medicare claims (Sample 1 of 20: beneficiary summary, inpatient, outpatient, prescription drug events), explicitly created by CMS for development/research use without real beneficiary data. Carrier (physician/professional) claims are intentionally excluded — see `src/ingestion/download_synpuf.py` for why.
-- ICD-10-CM code descriptions (CMS/NCHS, public domain).
-- HCPCS Level II code descriptions (CMS, public domain).
-- **Note:** This project does not bundle CPT codes/descriptions, which are copyrighted by the AMA. HCPCS Level II and ICD-10 are used instead for any redistributed code reference data.
+- ICD-9-CM code descriptions (CMS, public domain; this 2008-2010 claims data predates the US ICD-10 transition in 2015).
+- HCPCS Level II code descriptions sourced from a current CMS file, since no downloadable 2010-era master file remains available — see [`docs/DECISIONS.md`](docs/DECISIONS.md) for the measured coverage gap this creates.
+- **Note:** This project does not bundle CPT codes/descriptions, which are copyrighted by the AMA. HCPCS Level II and ICD-9-CM are used instead for any redistributed code reference data.
 - Claim narrative text in this project is LLM-synthesized (grounded in real synthetic claim codes) for portfolio purposes — no real claim notes exist in any public dataset. This is disclosed, not hidden.
 
 Raw and processed data files are **not committed to this repo** (see `.gitignore`) — see the Setup section below for how to fetch and rebuild them locally.
@@ -41,7 +41,7 @@ Planned flow: user question → agent decides retrieval vs. SQL tool vs. risk-mo
 ├── data/
 │   ├── raw/            # downloaded CMS/CMS-adjacent source files (gitignored)
 │   ├── processed/       # cleaned claims fact table, joined tables (gitignored)
-│   └── reference/       # ICD-10/HCPCS code reference + synthetic guideline docs (gitignored)
+│   └── reference/       # ICD-9/HCPCS code reference + synthetic guideline docs (gitignored)
 ├── src/
 │   ├── ingestion/       # download + cleaning scripts
 │   ├── rag/             # chunking, embedding, retrieval pipeline
@@ -62,9 +62,12 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m src.ingestion.download_synpuf
+python -m src.cleaning.clean_synpuf
+python -m src.ingestion.download_reference
+python -m src.cleaning.clean_reference
 ```
 
-This downloads and extracts CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/`, which is gitignored. The script skips files already downloaded, so re-running it is safe.
+The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The last two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. All scripts skip files already downloaded/present, so re-running them is safe.
 
 ## Evaluation Results
 

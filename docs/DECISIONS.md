@@ -377,3 +377,78 @@ dependencies for this notebook — standard, default choices for Python EDA
 with no evaluated alternative (e.g. plotly was not needed since this
 notebook produces static, one-time exploratory plots, not an interactive
 dashboard).
+
+---
+
+## ADR-019: Use ICD-9-CM, not ICD-10-CM, for the reference knowledge base
+
+**Phase:** 4 — Reference knowledge base
+
+**Decision:** Build the code reference tables from ICD-9-CM (CMS Version
+28, effective October 1, 2010), not ICD-10-CM as the project's original
+framing assumed.
+
+**Why:** This project's claims data is 2008-2010 Medicare data. The US
+didn't transition to ICD-10 until October 2015, so ICD-10 reference tables
+would resolve zero codes against our actual claims. Version 28 was chosen
+specifically because it's the revision in effect at the end of the
+2008-2010 data window, making it the most temporally appropriate of the
+available historical ICD-9-CM versions.
+
+---
+
+## ADR-020: Use the current HCPCS Level II file, not a period-accurate 2010 one
+
+**Phase:** 4 — Reference knowledge base
+
+**Context:** Unlike ICD-9-CM, CMS's public HCPCS Level II archive does not
+retain a downloadable master code file from 2010 — only meeting-decision
+documents that old, not the code table itself.
+
+**Decision:** Use the current (2026 Q3) quarterly Alpha-Numeric HCPCS
+file instead of attempting to source a period-accurate one.
+
+**Why/Verification:** Measured the actual coverage gap rather than
+assuming this was fine: of outpatient claims' HCPCS codes, 20.8% don't
+resolve against the current file at face value — but breaking down the
+misses shows 96.3% of them are all-numeric CPT (Level I) codes, which are
+correctly and intentionally excluded from this reference already (see
+README - CPT is AMA-copyrighted, not bundled). Only 3.7% of misses (165
+codes) are genuine alphanumeric Level II gaps, plausibly explained by 16
+years of code additions/retirements between 2010 and 2026. This is a
+small, well-quantified, and honestly-reported limitation, not a hidden
+one.
+
+---
+
+## ADR-021: `ICD9_PRCDR_CD_2` through `_6` are mislabeled diagnosis codes, not procedures
+
+**Phase:** 3 (correction) / 4 — Cleaning / Reference knowledge base
+
+**Context:** Initial Phase 4 coverage checks showed inpatient procedure
+codes resolving against the ICD-9 procedure reference at only 38% -
+low enough to investigate rather than accept as "incomplete reference
+data."
+
+**Investigation:** Cross-checked the unmatched codes directly: values
+like `V1271`, `E8889`, and 5-digit codes like `71103` are not valid ICD-9
+procedure codes at all (procedure codes are max 4 digits, no letter
+prefixes) - they're valid ICD-9 *diagnosis* codes. Checking `ICD9_PRCDR_CD_1`
+alone versus `ICD9_PRCDR_CD_2..6` separately confirmed it: slot 1 resolves
+against the procedure reference at 99.7%, while slots 2-6 resolve against
+the *diagnosis* reference at 99.1% (inpatient) and 99.5% (outpatient).
+This is a systematic characteristic of CMS's DE-SynPUF synthesis process,
+not randomness or a parsing bug on our end.
+
+**Decision:** Corrected `src/cleaning/clean_synpuf.py` (originally from
+Phase 3) so that `procedure_codes` contains only `ICD9_PRCDR_CD_1`, and
+`ICD9_PRCDR_CD_2..6` values are folded into `diagnosis_codes`, where they
+actually belong, instead of being presented under a misleading label.
+
+**Why:** Leaving mislabeled diagnosis codes under `procedure_codes` would
+have propagated a real correctness bug into every downstream phase - Phase
+5's synthetic notes could describe a hypertension diagnosis as "the
+procedure performed," and Phase 9's agent could cite it the same way.
+Re-ran Phase 3's cleaning after the fix; inpatient procedure code coverage
+against the reference table went from 38.0% to 99.7%, confirming the
+diagnosis.

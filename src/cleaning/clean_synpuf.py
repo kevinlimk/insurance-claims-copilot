@@ -52,9 +52,9 @@ def _parse_yyyymmdd(series: pd.Series) -> pd.Series:
     return pd.to_datetime(series, format="%Y%m%d", errors="coerce")
 
 
-def _consolidate_codes(df: pd.DataFrame, prefix: str, max_n: int) -> pd.Series:
-    """Collapse `{prefix}_1`..`{prefix}_{max_n}` into one list-per-row column."""
-    cols = [f"{prefix}_{i}" for i in range(1, max_n + 1) if f"{prefix}_{i}" in df.columns]
+def _consolidate_codes(df: pd.DataFrame, prefix: str, max_n: int, min_n: int = 1) -> pd.Series:
+    """Collapse `{prefix}_{min_n}`..`{prefix}_{max_n}` into one list-per-row column."""
+    cols = [f"{prefix}_{i}" for i in range(min_n, max_n + 1) if f"{prefix}_{i}" in df.columns]
     sub = df[cols]
     return sub.apply(lambda row: [v for v in row if pd.notna(v) and v != ""], axis=1)
 
@@ -95,8 +95,17 @@ def load_claims(fname: str, date_cols: list[str], amount_cols: list[str]) -> pd.
     for col in amount_cols:
         df[col] = df[col].astype(float)
 
+    # ICD9_PRCDR_CD_2..6 are, empirically, ~99% actual diagnosis codes
+    # mislabeled as procedure fields in CMS's synthetic data (verified by
+    # cross-checking against the ICD-9 reference tables - see
+    # docs/DECISIONS.md). Only slot 1 is a reliable procedure code, so it's
+    # kept separately; slots 2-6 are folded into diagnosis_codes where they
+    # actually belong instead of being presented as procedure data.
     df["diagnosis_codes"] = _consolidate_codes(df, "ICD9_DGNS_CD", 10)
-    df["procedure_codes"] = _consolidate_codes(df, "ICD9_PRCDR_CD", 6)
+    df["procedure_codes"] = _consolidate_codes(df, "ICD9_PRCDR_CD", max_n=1)
+    mislabeled_dx = _consolidate_codes(df, "ICD9_PRCDR_CD", min_n=2, max_n=6)
+    df["diagnosis_codes"] = [a + b for a, b in zip(df["diagnosis_codes"], mislabeled_dx)]
+
     hcpcs_max = 45 if "HCPCS_CD_45" in df.columns else 13
     df["hcpcs_codes"] = _consolidate_codes(df, "HCPCS_CD", hcpcs_max)
 
