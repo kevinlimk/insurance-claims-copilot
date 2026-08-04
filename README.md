@@ -74,7 +74,7 @@ _(table to be added once Phase 12 lands)_
 
 - [x] Phase 1 — Environment & repo setup
 - [x] Phase 2 — Data acquisition (CMS DE-SynPUF)
-- [ ] Phase 3 — Data cleaning & exploration
+- [x] Phase 3 — Data cleaning & exploration
 - [ ] Phase 4 — Reference knowledge base construction
 - [ ] Phase 5 — Synthetic unstructured claim notes
 - [ ] Phase 6 — Structured data store (SQL tool backend)

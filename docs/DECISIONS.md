@@ -352,3 +352,28 @@ modules rather than one combined script.
 concern can be re-run, tested, or replaced independently — e.g., fixing a
 bug in the cleaning logic and re-running it doesn't require re-downloading
 776MB of source data.
+
+---
+
+## ADR-018: EDA notebook aggregates a reusable total-cost-per-beneficiary metric
+
+**Phase:** 3 — Cleaning & exploration
+
+**Decision:** `notebooks/01_eda.ipynb` computes total claims cost per
+beneficiary (inpatient + outpatient + Rx combined) and reports cost
+concentration (top-decile share of spend), rather than treating this as
+purely descriptive and leaving it out of scope for Phase 3.
+
+**Why:** This is the natural precursor to Phase 10's risk model target
+("high-cost claimant"). Finding: the top 10% of beneficiaries by total
+cost account for 44.4% of total spend across the 2008-2010 window — a
+realistic concentration pattern (not a sign of a synthetic-data artifact)
+and a reasonable basis for defining the risk model's positive class later
+(e.g. top-decile total cost). Establishing this aggregation once here
+means Phase 10 reuses it instead of re-deriving the same logic.
+
+**Tooling:** Added `jupyter`, `ipykernel`, `matplotlib`, and `seaborn` as
+dependencies for this notebook — standard, default choices for Python EDA
+with no evaluated alternative (e.g. plotly was not needed since this
+notebook produces static, one-time exploratory plots, not an interactive
+dashboard).

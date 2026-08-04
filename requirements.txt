@@ -7,3 +7,9 @@ requests
 
 # Phase 3: cleaning (Parquet output)
 pyarrow
+
+# Phase 3: exploration notebook
+jupyter
+ipykernel
+matplotlib
+seaborn
