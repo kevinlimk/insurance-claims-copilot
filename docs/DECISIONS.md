@@ -783,6 +783,113 @@ unattended. That's the one piece still gated on an API key.
 
 ---
 
+## ADR-033: Risk model target/features split to avoid leakage
+
+**Phase:** 10 — Classical risk model as a tool
+
+**Decision:** Predict whether a beneficiary's **2010** cost alone lands
+in the high-cost tier (>=90th percentile of the 2010 cost distribution),
+using only features derived from **2008-2009** data (demographics,
+chronic condition flags as of the 2009 beneficiary file, and 2008-2009
+prior utilization counts/cost). Only beneficiaries with a 2010
+beneficiary-summary record are included, to exclude beneficiaries who
+died before the outcome period rather than have the model trivially
+learn "died = low cost."
+
+**Why:** The EDA's cost-concentration finding (Phase 3/6) used cumulative
+2008-2010 cost - if both features and target were built from that same
+window, the model would describe the training window, not predict a
+future one. Splitting strictly by time (features before, target after)
+is the difference between a model that's actually useful for
+underwriting (predicting forward) and one that's quietly just curve-
+fitting hindsight.
+
+**Model:** XGBoost (`scale_pos_weight` set for the ~10% positive-class
+imbalance) - a deliberate, defensible choice already listed as a skill on
+the resume this project supports, not picked arbitrarily. Test AUC-ROC
+0.739, average precision 0.258 against a 0.100 baseline - modest,
+plausible numbers for this feature set, not suspiciously perfect (which
+would itself suggest leakage). Top features by gain (diabetes flag,
+prior outpatient claim count, ischemic heart disease, CHF) are
+clinically sensible.
+
+**Environment note:** `xgboost` failed to import on this Mac
+(`libxgboost.dylib` couldn't load `libomp.dylib`) - a known macOS-specific
+gap where pip's xgboost wheel doesn't bundle the OpenMP runtime. Fixed
+with `brew install libomp`; worth knowing as a specific, common failure
+mode rather than a mysterious environment issue if it recurs elsewhere.
+
+---
+
+## ADR-034: get_feature_importance is a separate tool from predict_risk
+
+**Phase:** 10 — Classical risk model as a tool
+
+**Decision:** Implements the design principle already committed to in
+ADR-012, now actually built: `predict_risk` returns only a probability;
+`get_feature_importance` is a distinct tool computing real SHAP values
+for that specific beneficiary's prediction. The system prompt explicitly
+forbids narrating a guess at what's driving a score without calling this
+tool first.
+
+**Verification:** Confirmed SHAP's additivity guarantee holds to
+floating-point precision (`base_value + sum(shap_values)` matched the
+model's raw margin output to ~5e-8) - proof the computation itself is
+correct, independent of whether any individual attribution looks
+intuitive.
+
+---
+
+## ADR-035: SHAP TreeExplainer needs interventional mode with correlated features
+
+**Phase:** 10 — Classical risk model as a tool
+
+**Context:** Testing `get_feature_importance` on a real beneficiary with
+very high prior utilization surfaced something counterintuitive: their
+$136,000 in prior inpatient cost - the single largest value of that
+feature in the dataset - had a **negative** SHAP contribution, pushing
+the predicted risk down. Investigated rather than accepted, since a
+result that surprising is exactly the kind of thing worth checking (same
+standard applied throughout this project - e.g. ADR-021, ADR-025,
+ADR-027).
+
+**Investigation:** First checked the raw data: bucketing beneficiaries by
+prior inpatient cost showed a clear positive relationship overall (higher
+prior cost -> higher actual high-cost rate, 8.7% to 18.4% across
+buckets), so the negative sign wasn't reflecting the true global pattern.
+Then checked the explainer configuration: the default was
+`TreeExplainer` with no background data, which uses SHAP's
+`tree_path_dependent` perturbation mode - a mode SHAP's own documentation
+flags as prone to misattributing credit between correlated features,
+which `ip_cost_08_09`, `ip_claims_08_09`, and `op_claims_08_09` clearly
+are here (all measuring "how sick was this person in 2008-2009").
+Switched to `feature_perturbation="interventional"` with an explicit
+background sample. The negative sign persisted even after this fix.
+
+**Resolution:** A single-feature perturbation test (holding everything
+else fixed, zeroing just `ip_cost_08_09`) showed the prediction actually
+*decreasing* - i.e. a naive "true" marginal effect that contradicted
+SHAP's reported sign. But this comparison was itself invalid: Shapley
+values are an *average marginal contribution across all possible
+coalition orderings*, not a single-feature delta - they can legitimately
+differ in sign from a naive one-at-a-time perturbation when features are
+correlated/redundant, because Shapley value theory fairly splits credit
+among redundant predictors rather than assigning it all to one. Verified
+the computation itself was correct via SHAP's additivity property
+(ADR-034), which held to floating-point precision.
+
+**Conclusion:** Not a bug. `op_claims_08_09` (11 prior outpatient claims)
+is most likely the feature the model treats as the primary utilization
+signal for this beneficiary; once it's "in the coalition," the
+model finds diminishing/negative marginal value in also having very high
+`ip_cost_08_09`/`ip_claims_08_09` - a real, explainable consequence of
+using three correlated utilization measures as separate features, not an
+error in the SHAP computation. Worth being able to explain this exact
+mechanism if a counterintuitive attribution is ever raised in an
+interview, rather than being caught off guard by it.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes

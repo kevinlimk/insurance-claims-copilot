@@ -1,11 +1,12 @@
 """Tool definitions and dispatch functions for the agentic layer (Phase 9).
 
-Only two of the three planned tools are registered here:
-`search_reference_docs` (Phase 8's RAG loop) and `query_claims_db`
-(Phase 6's DuckDB store). The risk-model tool (`predict_risk`) is not
-included - Phase 10 hasn't been built yet, and stubbing out a fake tool
-would misrepresent what this system can actually do. Add it to TOOLS
-once Phase 10 lands.
+Four tools: `search_reference_docs` (Phase 8's RAG loop), `query_claims_db`
+(Phase 6's DuckDB store), and `predict_risk`/`get_feature_importance`
+(Phase 10's risk model). Feature importance is its own separate tool,
+deliberately - see docs/DECISIONS.md ADR-012: if a user asks "what's
+driving this risk score," the agent must call get_feature_importance
+(real computed SHAP values) rather than narrate a guess from eyeballing
+predict_risk's output.
 
 Tool descriptions are what the model actually uses to decide when to
 call each tool (see docs/DECISIONS.md on tool-use vs. fine-tuning) - kept
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import duckdb
 
+from src.model.predict import get_feature_importance, predict_risk
 from src.rag.retrieve import answer as rag_answer
 
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "insurance_claims.duckdb"
@@ -69,6 +71,8 @@ def search_reference_docs(query: str) -> dict:
 TOOL_DISPATCH = {
     "query_claims_db": lambda args: query_claims_db(args["sql"]),
     "search_reference_docs": lambda args: search_reference_docs(args["query"]),
+    "predict_risk": lambda args: predict_risk(args["desynpuf_id"]),
+    "get_feature_importance": lambda args: get_feature_importance(args["desynpuf_id"]),
 }
 
 
@@ -103,6 +107,35 @@ def build_tool_schemas() -> list[dict]:
                 "type": "object",
                 "properties": {"query": {"type": "string", "description": "A natural-language question."}},
                 "required": ["query"],
+            },
+        },
+        {
+            "name": "predict_risk",
+            "description": (
+                "Predict the probability that a specific beneficiary's next-year cost will land "
+                "in the high-cost tier (>=90th percentile), from a classical model trained on "
+                "prior-year demographics/chronic conditions/utilization. Use when asked for a risk "
+                "score, prediction, or likelihood for a specific beneficiary - not for historical "
+                "facts (use query_claims_db) or policy thresholds (use search_reference_docs)."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"desynpuf_id": {"type": "string", "description": "The beneficiary's DESYNPUF_ID."}},
+                "required": ["desynpuf_id"],
+            },
+        },
+        {
+            "name": "get_feature_importance",
+            "description": (
+                "Return the real computed SHAP feature attribution behind a specific "
+                "beneficiary's predict_risk score - i.e. what actually drove the model's output. "
+                "Use whenever asked WHY a risk score is what it is, or what's DRIVING it. Never "
+                "guess or narrate an explanation for a risk score without calling this tool first."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"desynpuf_id": {"type": "string", "description": "The beneficiary's DESYNPUF_ID."}},
+                "required": ["desynpuf_id"],
             },
         },
     ]

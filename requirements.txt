@@ -25,3 +25,8 @@ duckdb
 # Phase 7: embeddings & vector store
 chromadb
 pyyaml
+
+# Phase 10: classical risk model
+xgboost
+scikit-learn
+shap
