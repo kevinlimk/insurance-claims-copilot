@@ -30,3 +30,6 @@ pyyaml
 xgboost
 scikit-learn
 shap
+
+# Phase 13: Streamlit demo interface
+streamlit

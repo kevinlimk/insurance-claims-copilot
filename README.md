@@ -2,7 +2,7 @@
 
 A retrieval-augmented, tool-using LLM assistant for insurance claims and underwriting questions — built on CMS's synthetic Medicare claims data (DE-SynPUF) plus public-domain ICD-9-CM and HCPCS code references (this data predates ICD-10).
 
-> Status: 🚧 Early build — see Phases below. This README is updated as each phase lands.
+> Status: ✅ All 13 planned phases complete. Real, honestly-reported gaps remain (tool-selection accuracy unmeasured, a 30-note pilot batch rather than a full corpus, RAG/risk-model tools not adversarially tested) — see `docs/DECISIONS.md` for every one of them, not just the successes.
 
 ## Why This Project
 
@@ -32,9 +32,35 @@ rejected alternatives in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Architecture
 
-_(diagram to be added in `docs/` once Phase 13 lands)_
+**Data pipeline** (Phases 2–7 — each box is a runnable script, see Setup):
 
-Planned flow: user question → agent decides retrieval vs. SQL tool vs. risk-model tool (or combination) → grounded answer with citations.
+```mermaid
+flowchart LR
+    A[CMS DE-SynPUF<br/>download] --> B[Clean & type<br/>Parquet]
+    B --> C[DuckDB store<br/>+ junction tables]
+    D[ICD-9/HCPCS<br/>reference download] --> E[Reference<br/>Parquet tables]
+    F[Guideline docs<br/>authored, synthetic] --> G[Chunk + embed<br/>Chroma]
+    E -.decodes codes for.-> H[Claim note<br/>generation]
+    B -.claims sampled.-> H
+```
+
+**Runtime — agent tool-use loop** (Phases 9–11):
+
+```mermaid
+flowchart TD
+    U[User question] --> Agent[Agent<br/>native tool-use loop]
+    Agent -->|SQL| SQL[query_claims_db<br/>read-only, allowlisted,<br/>timeout-guarded]
+    Agent -->|semantic search| RAG[search_reference_docs<br/>Chroma retrieval + generation]
+    Agent -->|prediction| Risk[predict_risk<br/>XGBoost]
+    Agent -->|explanation| SHAP[get_feature_importance<br/>real SHAP values]
+    SQL --> DB[(DuckDB)]
+    RAG --> VS[(Chroma vector store)]
+    Risk --> Model[(risk_model.json)]
+    SHAP --> Model
+    Agent --> Answer[Grounded answer<br/>with citations]
+```
+
+Every question can call any combination of the four tools — see the CHF and risk-explanation examples validated in `docs/DECISIONS.md` (ADR-032, ADR-035) for real multi-tool traces.
 
 The retrieval half (Phase 8, `src/rag/retrieve.py`) is runnable now: `python -m src.rag.retrieve "your question"` embeds the query, retrieves the top-k guideline chunks, and either calls the Anthropic API (if `ANTHROPIC_API_KEY` is set) or prints the constructed grounding prompt. Distances above a threshold short-circuit to an explicit "I don't have information on that" response before any LLM call, rather than relying solely on the model to notice irrelevant context.
 
@@ -55,7 +81,8 @@ Phase 11's guardrails (`src/agent/guardrails.py`) exist because Phase 9's `read_
 │   ├── ingestion/       # download + cleaning scripts
 │   ├── rag/             # chunking, embedding, retrieval pipeline
 │   ├── agent/            # tool definitions, agent orchestration
-│   └── eval/             # evaluation harness (Ragas / LLM-as-judge)
+│   ├── model/            # risk model training/serving
+│   └── eval/             # evaluation harness (retrieval, groundedness, tool-selection)
 ├── app/                 # Streamlit demo interface
 ├── notebooks/           # exploratory analysis
 ├── tests/
@@ -76,9 +103,14 @@ python -m src.ingestion.download_reference
 python -m src.cleaning.clean_reference
 python -m src.database.build_db
 python -m src.rag.build_vector_store
+python -m src.model.train
+
+streamlit run app/streamlit_app.py
 ```
 
-The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The next builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. The last chunks the guideline docs by section and embeds them into a Chroma vector store at `data/processed/chroma_db/` — the retrieval half of Phase 8/9's document-search tool — using Chroma's bundled local embedding model (no API key needed). All scripts skip/overwrite deterministically, so re-running them is safe.
+The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The next builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. The next chunks the guideline docs by section and embeds them into a Chroma vector store at `data/processed/chroma_db/` — the retrieval half of Phase 8/9's document-search tool — using Chroma's bundled local embedding model (no API key needed). `train` builds the XGBoost risk model. All scripts skip/overwrite deterministically, so re-running them is safe.
+
+`streamlit run app/streamlit_app.py` launches the demo interface — an "Explore the Tools Directly" tab works with no API key at all (real SQL/retrieval/risk-model calls against the pipeline above), and an "Ask the Agent" tab for the full multi-tool loop, which needs an Anthropic API key entered in the sidebar (never stored — set for the browser session only).
 
 ## Evaluation Results
 
@@ -106,7 +138,7 @@ Full reasoning, including the one groundedness failure found and why tool-select
 - [x] Phase 10 — Classical risk model as a tool
 - [x] Phase 11 — Guardrails (SQL tool; RAG/risk-model tools and rate limiting not yet adversarially tested — see `docs/DECISIONS.md` ADR-036)
 - [x] Phase 12 — Evaluation harness (retrieval + groundedness measured; tool-selection harness built, not yet run — see Evaluation Results)
-- [ ] Phase 13 — Interface, deployment, packaging
+- [x] Phase 13 — Interface, deployment, packaging
 
 ## License
 

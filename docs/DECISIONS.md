@@ -997,6 +997,57 @@ oversight to gloss over.
 
 ---
 
+## ADR-038: Streamlit demo split into a no-key section and an agent section
+
+**Phase:** 13 — Interface, deployment, packaging
+
+**Decision:** `app/streamlit_app.py` has two tabs: "Explore the Tools
+Directly" (SQL, retrieval, risk model — all real pipeline calls, no API
+key needed) and "Ask the Agent" (the full multi-tool loop, gated on an
+Anthropic API key entered in the sidebar).
+
+**Why:** Most of this system doesn't need an LLM at all — SQL queries,
+vector retrieval, and the XGBoost model all run standalone. Gating the
+*entire* demo behind an API key would hide working functionality behind
+a wall nobody visiting the deployed app can get through without their
+own key. Splitting it means anyone can see real, verifiable output
+immediately; the agent tab is the one piece that needs a key, same
+constraint as Phases 5/8/9/10/12.
+
+**Key handling:** the sidebar's API key input is `type="password"`,
+never logged or written to disk, and only set on `os.environ` for the
+running session — standard, safe pattern for a portfolio demo, not
+something requiring a backend or persistence layer.
+
+---
+
+## ADR-039: Streamlit app failed on first real browser test — `sys.path`, not the code logic
+
+**Phase:** 13 — Interface, deployment, packaging
+
+**Context:** Per this project's own standard (verify in a browser, don't
+just trust the code), actually launched the app and hit a real error
+immediately: `ModuleNotFoundError: No module named 'src'`.
+
+**Cause:** The launch configuration ran `streamlit` with a working
+directory that didn't put the project root on `sys.path` - a common
+Streamlit gotcha, since it can be invoked from a different directory
+than the one containing the app file, unlike a package that's always
+imported the same way.
+
+**Fix:** Added an explicit `sys.path.insert(0, ...)` at the top of
+`streamlit_app.py` resolving the project root relative to the file's own
+location, rather than relying on the invoking working directory being
+correct. Re-tested in the browser after the fix: the app loaded, and all
+three "Explore the Tools Directly" panels were clicked and produced real
+output matching earlier validated results exactly (101,752 CHF
+beneficiaries via SQL; the same CHF guideline chunks/distances via
+retrieval; 67.2% high-cost probability and the same SHAP values via the
+risk model) - confirmed in the actual rendered page, not assumed from
+the code.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes
