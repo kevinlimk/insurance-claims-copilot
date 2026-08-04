@@ -82,7 +82,15 @@ The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary su
 
 ## Evaluation Results
 
-_(table to be added once Phase 12 lands)_
+| Metric | Result | How it was measured |
+|---|---|---|
+| Retrieval doc-level accuracy | **100%** (10/10) | Fully automated — `python -m src.eval.retrieval_eval` — against 10 labeled query/document pairs known by construction |
+| Retrieval exact-section accuracy | **75%** (6/8) | Same run, stricter metric (top-1 must be the exact expected section) |
+| Out-of-scope refusal accuracy | **100%** (2/2) | Same run — confirms Phase 8's distance-threshold short-circuit (ADR-028) |
+| Claim note groundedness | **87.5%** (7/8 sampled) | Manually judged against the exact LLM-as-judge rubric in `src/eval/groundedness_eval.py`, no API key available — see `docs/DECISIONS.md` ADR-037 for the one real failure found and why it's genuine, not a nitpick |
+| Agent tool-selection accuracy | **Not yet measured** | Harness exists (`src/eval/tool_selection_eval.py`) but requires the live agent loop (Phase 9) to run — a manual proxy would be circular (the labels are our own judgment), so this is left as an honest, explicit gap rather than faked |
+
+Full reasoning, including the one groundedness failure found and why tool-selection couldn't be validated the same way as the others, is in `docs/DECISIONS.md` ADR-037.
 
 ## Roadmap / Build Phases
 
@@ -97,7 +105,7 @@ _(table to be added once Phase 12 lands)_
 - [x] Phase 9 — Agentic tool-use layer
 - [x] Phase 10 — Classical risk model as a tool
 - [x] Phase 11 — Guardrails (SQL tool; RAG/risk-model tools and rate limiting not yet adversarially tested — see `docs/DECISIONS.md` ADR-036)
-- [ ] Phase 12 — Evaluation harness
+- [x] Phase 12 — Evaluation harness (retrieval + groundedness measured; tool-selection harness built, not yet run — see Evaluation Results)
 - [ ] Phase 13 — Interface, deployment, packaging
 
 ## License

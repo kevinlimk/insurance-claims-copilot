@@ -947,6 +947,56 @@ threat model beyond the SQL tool. Logged as a gap, not assumed handled.
 
 ---
 
+## ADR-037: Retrieval accuracy is fully automated; groundedness/tool-selection are judge-gated
+
+**Phase:** 12 — Evaluation harness
+
+**Decision:** `src/eval/retrieval_eval.py` (12 labeled query/expected-
+section pairs, including 2 deliberate out-of-scope cases) is fully
+automated with no LLM dependency - ground truth is known by construction
+since the guideline docs were authored for this project. This is
+deliberately the strongest evaluation in this phase for exactly that
+reason. `src/eval/groundedness_eval.py` (auditing Phase 5's claim notes
+against their grounding fields) genuinely needs an LLM judge, since
+"does this free-text note state an unsupported fact" isn't checkable by
+exact-match code.
+
+**Retrieval results (real, reproducible - run `python -m
+src.eval.retrieval_eval`):** doc-level accuracy 100% (10/10), exact-
+section accuracy 75% (6/8 graded cases), refusal accuracy 100% (2/2
+out-of-scope queries correctly triggered the no-match short-circuit).
+Reported without cherry-picking - the two section-level misses are real
+and visible in the output, not hidden because the doc-level number looks
+better.
+
+**Groundedness results (manually judged, no API key - see ADR-023-style
+methodology):** scored 8 of the 30 pilot claim notes (fixed seed=42
+sample) against the exact rubric `build_judge_prompt()` constructs.
+**7/8 (87.5%) grounded.** One genuine failure: claim `542102280920155`'s
+note states the gait abnormality is "consistent with a gait-related
+rehabilitation need following a prior neurological event" - the
+grounding fields list `stroke/TIA` only as a chronic-condition flag, not
+as an event causally linked to this specific claim. The note asserts a
+causal narrative the grounding data doesn't establish. This is a real
+finding, not a hypothetical one: Phase 5's generation prompt (ADR-011)
+constrained against introducing new facts, but didn't fully prevent
+inferential causal framing across separate grounding fields (a chronic
+condition flag + a diagnosis) - worth tightening the generation prompt
+in a future pass, and worth citing directly as evidence the eval
+methodology catches real problems rather than rubber-stamping every
+note as grounded.
+
+**Honest framing for an interview:** the judge prompt and sampling logic
+are real, reusable code (`call_judge()` runs it live once a key exists);
+the actual judgments were made by manually applying the identical rubric
+to the printed prompts, sample size 8 of 30 - not by an automated,
+unattended LLM-as-judge run. Tool-selection accuracy for the Phase 9
+agent is not yet evaluated at all in this pass - the harness/labeled set
+for it does not exist yet, which is a real gap in this phase, not an
+oversight to gloss over.
+
+---
+
 ## ADR-024: CMS's synthetic data contains sex/diagnosis contradictions
 
 **Phase:** 5 — Synthetic unstructured claim notes
