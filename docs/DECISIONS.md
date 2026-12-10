@@ -1718,3 +1718,108 @@ running it:
   ordering, and any randomness that depends on position or time.
 - *"Where do secrets go?"* Never in the image or git; in the platform's
   secret manager, injected as environment variables at runtime.
+
+---
+
+## ADR-049: Deploy to Google Cloud Run with one script; no API key on the server by default
+
+**Phase:** Deploy (Part 2, step 4) · **Property:** deployable, safe, cost-capped
+
+**Decision:** Host the demo on **Google Cloud Run**, deployed by
+`deploy/cloudrun.sh`. Chosen over Hugging Face Spaces (simpler, but less
+like a production platform) and "Docker only" (no public link).
+
+**The concept: what Cloud Run is.** Cloud Run is a *serverless container
+platform*: you give it a container image (ADR-048) and it runs it behind
+an HTTPS URL. It starts containers when requests arrive, adds more when
+traffic grows (*autoscaling*), and scales to zero when idle, so you pay
+only while it's serving. You don't manage servers or Kubernetes. The
+trade-off is the **cold start**: the first request after an idle period
+waits for a container to boot and load its data. The same model exists on
+other clouds (AWS App Runner or Fargate, Azure Container Apps), so the
+concepts transfer.
+
+**The path from laptop to URL** (what the script does):
+1. **Enable APIs** for Cloud Run, Artifact Registry, Cloud Build and
+   Secret Manager. Google Cloud services are off until enabled per
+   project.
+2. **Artifact Registry repository**: a private registry that stores your
+   images, like a private Docker Hub.
+3. **Cloud Build** builds the image on Google's machines and pushes it to
+   the registry. Two reasons not to build locally: Kevin's Mac is Apple
+   Silicon (ARM) and Cloud Run runs x86, and it avoids needing Docker on
+   the laptop. A gotcha found while writing this: `gcloud builds submit`
+   decides what to upload from `.gcloudignore`, and *if there isn't one
+   it uses `.gitignore`*, which would silently drop `data/processed/` and
+   ship an image with no database or model. So the repo has an explicit
+   `.gcloudignore`.
+4. **Image tag = git commit** (`479dac3`, plus `-dirty` if there are
+   uncommitted changes). Every running revision maps back to the exact
+   code that built it, which is what makes a rollback or a "what's
+   running in prod?" question answerable. Never deploy `:latest` blind.
+5. **`gcloud run deploy`** with explicit settings, each a deliberate
+   choice:
+
+| Flag | Value | Why |
+|---|---|---|
+| `--memory` | 2Gi | Measured peak ~530 MB for one session running every tool (DuckDB, XGBoost/SHAP, Chroma); 2 GiB leaves room for concurrent sessions and query spikes |
+| `--min-instances` | 0 | Scale to zero when idle, so an idle demo costs almost nothing. Price: a cold start of several seconds on the first visit |
+| `--max-instances` | 2 | A hard ceiling on scale-out, which is also a ceiling on cost if the link gets traffic |
+| `--concurrency` | 20 | Requests one container serves at once before Cloud Run starts another |
+| `--session-affinity` | on | Streamlit keeps each user's session in one process over a WebSocket; affinity routes a user back to the same container |
+| `--timeout` | 3600 | Maximum request duration; WebSocket connections count as one long request |
+| `--cpu-boost` | on | Extra CPU during startup to shorten cold starts |
+| `--allow-unauthenticated` | on | It's a public portfolio demo |
+
+**Secrets and cost: no server API key by default.** If the deployed app
+had Kevin's Anthropic key, *anyone with the link* could run up his bill.
+So by default the server has no key and visitors paste their own into
+the sidebar (ADR-046 made that safe). The tools tab needs no key at all.
+If a server key is wanted (for an interview demo, say), the script takes
+`SERVER_KEY_SECRET=<name>`: the key lives in **Secret Manager** and Cloud
+Run injects it as an environment variable at runtime. It never touches
+the image, git, or the script. Pair that with a spending limit on the
+Anthropic key and a Google Cloud budget alert.
+
+**Verified so far:** the image runs locally exactly as Cloud Run will run
+it (ADR-048), and the script's flow was dry-run against a stubbed
+`gcloud` (both with and without a server key) to check every command and
+flag it emits. It also uses a bash construct that works on macOS's old
+bash 3.2. The first real deploy needs Kevin's Google Cloud project and
+login, so that step is his; its URL and cold-start time get recorded here
+once it's live.
+
+**How to deploy (one time setup, then one command):**
+```bash
+brew install --cask google-cloud-sdk     # the gcloud CLI
+gcloud auth login
+# create a project with billing enabled at console.cloud.google.com, then:
+python -m src.model.train && python -m src.rag.build_vector_store   # refresh artifacts
+PROJECT_ID=<your-project-id> ./deploy/cloudrun.sh
+```
+Set a budget alert under Billing > Budgets & alerts before sharing the
+link.
+
+**What this doesn't do yet (and where it's covered next):** deploys are
+run by hand, not by CI (continuous deployment); there's no separate
+staging service; and nothing watches the running service beyond Cloud
+Run's built-in request logs and metrics. Those are the "safe shipping"
+and "monitoring" topics later in Part 2.
+
+**Interview angle:**
+- *"How did you deploy it?"* Container image built by Cloud Build,
+  tagged with the git commit, stored in Artifact Registry, deployed to
+  Cloud Run with explicit memory, scaling and concurrency limits, secrets
+  from Secret Manager.
+- *"Serverless or always-on?"* Scale-to-zero is cheap but adds cold
+  starts; `min-instances=1` removes cold starts for a fixed cost. For a
+  demo, cost wins; for a user-facing product with latency targets, keep
+  a warm instance.
+- *"How do you control cost?"* Max instances, scale to zero, no shared
+  LLM key on a public endpoint, provider spending limits, budget alerts.
+- *"How do you roll back?"* Every deploy is a new Cloud Run revision
+  tagged with its commit; send traffic back to the previous revision with
+  one command (`gcloud run services update-traffic`).
+- *"How did you choose 2 GiB?"* Measured peak memory for a session using
+  every tool, then added headroom for concurrency. Size from
+  measurements, not guesses.

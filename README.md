@@ -126,6 +126,15 @@ docker run -p 8080:8080 -e ANTHROPIC_API_KEY=sk-... claims-copilot   # agent tab
 
 Then open http://localhost:8080. The image bakes in the data and model artifacts; no key is ever baked in. See ADR-048.
 
+### Deploy to Google Cloud Run
+
+```bash
+gcloud auth login
+PROJECT_ID=<your-gcp-project> ./deploy/cloudrun.sh
+```
+
+Builds the image with Cloud Build, pushes it to Artifact Registry tagged with the git commit, and deploys a scale-to-zero Cloud Run service (2 GiB, max 2 instances). No API key is deployed by default; visitors paste their own, or pass `SERVER_KEY_SECRET=<secret-name>` to use one from Secret Manager. See ADR-049.
+
 ### Tests
 
 ```bash
