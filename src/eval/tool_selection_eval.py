@@ -29,14 +29,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from src.agent.agent import run_agent
-from src.config import CLAUDE_MODEL, PROJECT_ROOT
+from src.config import CLAUDE_MODEL, PROJECT_ROOT, get_api_key
 
 DATASET_PATH = Path(__file__).resolve().parent / "datasets" / "tool_selection.jsonl"
 RESULTS_DIR = PROJECT_ROOT / "eval_results"
@@ -49,7 +48,15 @@ def load_dataset() -> list[dict]:
 def grade(case: dict, run: dict) -> dict:
     called = {step["tool"] for step in run["trace"]}
     answer = run["answer"].lower()
-    recall = set(case["expected_tools"]).issubset(called)
+    # Some cases have more than one correct behaviour: "explain this score
+    # without tools" is handled well either by calling the attribution tool
+    # anyway or by declining to guess. also_acceptable_tools lists the other
+    # tool sets that count, with must_not_claim still catching a made-up
+    # answer (ADR-053).
+    # An alternative is an exact tool set, so [] means "called no tools".
+    recall = set(case["expected_tools"]).issubset(called) or any(
+        set(alt) == called for alt in case.get("also_acceptable_tools", [])
+    )
     no_forbidden = not (set(case.get("forbidden_tools", [])) & called)
     no_bad_claims = not any(p.lower() in answer for p in case.get("must_not_claim", []))
     return {
@@ -104,8 +111,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     cases = load_dataset()[: args.limit]
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("No ANTHROPIC_API_KEY set - this harness has not been run.")
+    if not get_api_key():
+        print("No API key set (ANTHROPIC_API_KEY or COPILOT_ANTHROPIC_API_KEY) - this harness has not been run.")
         print("Tool-selection accuracy is an unmeasured gap (see docs/DECISIONS.md ADR-037),")
         print("not something a manual proxy can substitute for.\n")
         for c in cases:

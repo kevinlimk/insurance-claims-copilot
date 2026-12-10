@@ -10,7 +10,6 @@ only, for the lifetime of that browser session).
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -21,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
 
+from src.config import get_api_key
 from src.agent.tools import (
     get_feature_importance,
     lookup_code,
@@ -43,7 +43,7 @@ with st.sidebar:
     # only in this browser session's widget state. It is NOT written to
     # os.environ: that is process-wide, so on a shared server one visitor's
     # key would be used for every other visitor (ADR-046).
-    api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+    api_key = api_key or get_api_key()
 
     st.markdown("---")
     st.markdown(
