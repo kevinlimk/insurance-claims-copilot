@@ -38,3 +38,13 @@ jobs:
       # tests/conftest.py - no CMS download and no API key needed.
       - name: Test
         run: pytest
+
+  # Proves the Dockerfile still builds on every PR. CI has no data, so the
+  # image built here has an empty data/processed/ and is not pushed anywhere.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t claims-copilot:ci .

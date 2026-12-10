@@ -78,6 +78,7 @@ def build_features(con: duckdb.DuckDBPyConnection, desynpuf_ids: list[str] | Non
         LEFT JOIN prior_ip pi ON b09.DESYNPUF_ID = pi.DESYNPUF_ID
         LEFT JOIN prior_op po ON b09.DESYNPUF_ID = po.DESYNPUF_ID
         WHERE 1=1 {id_filter}
+        ORDER BY b09.DESYNPUF_ID
     """
     df = con.execute(query, params).df()
     for col in [c.lower() for c in CHRONIC_COND_COLS]:
@@ -103,6 +104,7 @@ def build_target(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
         FROM bene_2010 b
         LEFT JOIN cost_2010 c ON b.desynpuf_id = c.DESYNPUF_ID
         GROUP BY 1
+        ORDER BY 1
     """
     df = con.sql(query).df()
     threshold = df["cost_2010"].quantile(0.90)

@@ -32,8 +32,10 @@ RANDOM_SEED = 42
 
 def calibration_table(y_true: np.ndarray, proba: np.ndarray, n_bins: int = 5) -> list[dict]:
     """Mean predicted vs actual rate per predicted-probability quantile bin."""
-    edges = np.quantile(proba, np.linspace(0, 1, n_bins + 1))
-    bins = np.clip(np.searchsorted(edges, proba, side="right") - 1, 0, n_bins - 1)
+    # Bin by rank, not by quantile edges: isotonic output has many tied
+    # values, which makes quantile edges collapse into uneven bins.
+    ranks = np.argsort(np.argsort(proba, kind="stable"), kind="stable")
+    bins = ranks * n_bins // len(proba)
     return [
         {
             "bin": b,

@@ -1211,20 +1211,25 @@ monotone, ranking and AUC are unchanged.
 
 | | Before (raw) | After (calibrated) | Actual |
 |---|---|---|---|
-| Mean predicted probability | 0.420 | 0.099 | 0.100 |
-| Brier score (lower is better) | 0.2053 | 0.0825 | |
-| AUC-ROC | | 0.743 | |
+| Mean predicted probability | 0.418 | 0.099 | 0.100 |
+| Brier score (lower is better) | 0.2047 | 0.0823 | |
+| AUC-ROC | | 0.745 | |
 
-Calibration by quintile after the fix: predicted 1.4% / 3.4% / 8.6% /
-12.9% / 21.8% vs actual 1.2% / 3.6% / 8.6% / 13.4% / 21.8%.
+Calibration by quintile after the fix: predicted 1.6% / 4.0% / 8.9% /
+13.3% / 21.9% vs actual 1.2% / 3.9% / 8.6% / 14.2% / 22.1%.
+(Numbers are from the deterministic retrain described in ADR-048.)
 
 **A good story to tell:** the demo beneficiary `35F495900193DFA9` (9
 prior inpatient claims, $136k prior inpatient cost) used to show "67.2%,
-High". After calibration it's 9.7%, just under the 10% base rate. That
-looks wrong at first, but their actual 2010 cost was $4,670, below the
-$5,470 high-cost line. The old number was the misleading one. (It also
-matches ADR-035: the model learned that very heavy past inpatient use is
-already reflected in the other utilization features.)
+High". After calibration it's 15.6%, "Top 10-25% predicted risk": about
+1.5x the 10% base rate, elevated but not extreme. Their actual 2010 cost
+was $4,670, below the $5,470 high-cost line, so "67%" badly overstated
+it. Across the population, people with 7 or more prior inpatient claims
+are high-cost about 24% of the time, so a well-calibrated model should
+rarely say much more than that for them. (The SHAP picture still
+matches ADR-035: very heavy past inpatient use gets a negative
+attribution because the other utilization features already carry that
+signal.)
 
 **Interview angle:**
 - *"Your model outputs 0.8. What does that mean?"* Only a probability if
@@ -1613,3 +1618,103 @@ automatically than free-text answers. A useful agent eval checks:
   the same eval set and compare against the stored baseline, per
   category, because an improvement in one category can hide a regression
   in another.
+
+---
+
+## ADR-048: Containerize the app with Docker; data and model artifacts ship beside the code, not in git
+
+**Phase:** Deploy (Part 2, step 4) · **Property:** reproducible, deployable
+
+**The concept:** A **container image** packages your code, the exact
+Python version, every dependency and the files it needs into one
+artifact that runs the same on your laptop, in CI and on any cloud. It's
+the unit almost every deployment platform accepts (Cloud Run, ECS,
+Kubernetes, Hugging Face Spaces, Fly.io). The `Dockerfile` is the recipe.
+Once you have an image, "deploying" mostly means "run this image
+somewhere with a port open".
+
+An ML image has three kinds of input, and keeping them separate is the
+key design decision:
+1. **Code** comes from git.
+2. **Environment**: the base image plus pinned `requirements.txt` (ADR-043).
+3. **Artifacts**: data and models produced by the pipeline. Here that's
+   `data/processed/` (the 285 MB DuckDB file, the Chroma store, the
+   XGBoost model and its calibration file). They're too big for git and
+   change on a different schedule than the code. This project bakes them
+   into the image at build time. The alternative, used at larger scale,
+   is to keep them in object storage (a GCS or S3 bucket, or a model
+   registry) and load them at startup, so a model can be updated without
+   rebuilding the image.
+
+**What's in the Dockerfile, line by line, and why:**
+- `FROM python:3.13-slim`: the same Python as development; "slim" leaves
+  out compilers and docs.
+- `COPY requirements.txt` and `pip install` come **before** copying the
+  code. Docker caches each step, so editing code doesn't reinstall 2 GB
+  of dependencies. That's *layer caching*, and ordering steps from
+  least-often-changed to most-often-changed is the standard trick.
+- `pip uninstall nvidia-nccl-cu12`: XGBoost's Linux wheel pulls in a
+  ~420 MB GPU library used only for multi-GPU training. Serving is CPU
+  only, so it's removed. Image size matters: it affects build time, push
+  time and cold-start time on serverless platforms.
+- `useradd` and `USER app`: don't run as root. If the app were ever
+  compromised, the attacker gets an unprivileged user.
+- The Chroma embedding model is downloaded **at build time**, so the
+  first user request doesn't wait on an 80 MB download and the container
+  works without outbound internet.
+- `ENV PORT=8080` and `--server.port=${PORT}`: platforms like Cloud Run
+  tell the container which port to listen on through `$PORT`.
+- `HEALTHCHECK` hits Streamlit's `/_stcore/health`. Orchestrators use
+  health checks to decide whether to send traffic to a container or
+  restart it.
+- `.dockerignore` keeps `.git`, raw data, tests, notebooks and any
+  `.env` file out of the build context, both for size and so secrets
+  can't be baked into an image by accident.
+- **No API key is in the image.** It's passed at runtime
+  (`docker run -e ANTHROPIC_API_KEY=...`, or the platform's secret
+  manager), because anyone who can pull an image can read everything in
+  it.
+
+**Verified:** built the image and ran it locally. The health check
+reports healthy, it runs as `app`, and SQL, retrieval, the risk model,
+SHAP, code lookup and claim-note search all return results from inside
+the container. A second CI job now builds the image on every PR so the
+Dockerfile can't silently rot. (CI has no data, so that image isn't
+usable, only proof that it builds.) Two problems found by actually
+running it:
+- Chroma opens its SQLite file read-write even just to query, so the
+  image needs `chmod u+w` on the data folder.
+- **A reproducibility bug.** The same beneficiary got a slightly
+  different SHAP value inside the container than on the host. Cause:
+  `build_features()` had no `ORDER BY`, and DuckDB doesn't guarantee row
+  order without one. The SHAP background sample
+  (`.sample(n=100, random_state=42)`) and the train/test split both pick
+  rows *by position*, so a fixed seed over a differently-ordered table
+  gave different rows. Fixed by ordering on `DESYNPUF_ID` in both the
+  feature and target queries, and the model was retrained: two
+  consecutive training runs now produce identical metrics.
+
+**Rejected alternatives:**
+- *Run the whole data pipeline inside `docker build`* (download from CMS,
+  clean, build): fully reproducible from source, but every build would
+  depend on CMS's website being up and take far longer. Better to build
+  artifacts once and version them.
+- *Multi-stage build to shrink the image further:* worthwhile later; the
+  image is ~3.4 GB uncompressed, mostly ML libraries (pyarrow, xgboost,
+  scipy, chromadb's dependencies).
+
+**Interview angle:**
+- *"Walk me through how you'd deploy this model."* Build an image (code,
+  pinned environment, artifacts), push it to a registry, run it on a
+  container platform with secrets injected at runtime, a health check,
+  and CI that builds the image on every change.
+- *"Why is your image so big, and does it matter?"* ML dependencies;
+  it matters for cold starts and deploy speed; fixes are slimmer base
+  images, multi-stage builds, CPU-only wheels, and loading artifacts
+  from storage instead of baking them in.
+- *"Your model gives different results in prod than on your laptop. How
+  do you debug it?"* This exact story: same seed, different rows,
+  because the query had no ORDER BY. Check environment versions, data
+  ordering, and any randomness that depends on position or time.
+- *"Where do secrets go?"* Never in the image or git; in the platform's
+  secret manager, injected as environment variables at runtime.
