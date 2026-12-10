@@ -128,6 +128,8 @@ Then open http://localhost:8080. The image bakes in the data and model artifacts
 
 ### Deploy to Google Cloud Run
 
+**Live demo:** https://claims-copilot-284036462997.us-west1.run.app (scales to zero, so the first visit after a quiet period takes a few seconds to start).
+
 ```bash
 gcloud auth login
 PROJECT_ID=<your-gcp-project> ./deploy/cloudrun.sh
