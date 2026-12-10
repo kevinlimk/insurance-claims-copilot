@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 
 import pandas as pd
 
-PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
+from src.config import CLAUDE_MODEL, PROCESSED_DIR
 
 JUDGE_PROMPT_TEMPLATE = """You are auditing a claim note for groundedness. The note was supposed to be generated ONLY from the grounding fields below - no invented facts.
 
@@ -58,7 +57,7 @@ def call_judge(prompt: str) -> dict:
 
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model="claude-sonnet-4-5",
+        model=CLAUDE_MODEL,
         max_tokens=300,
         messages=[{"role": "user", "content": prompt}],
     )

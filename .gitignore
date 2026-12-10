@@ -47,3 +47,4 @@ chroma_db/
 
 ## Logs
 *.log
+eval_results/

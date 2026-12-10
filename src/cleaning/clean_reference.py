@@ -96,7 +96,7 @@ def main() -> None:
     icd9_dx.to_parquet(PROCESSED_DIR / "icd9_diagnosis.parquet", index=False)
     icd9_sg.to_parquet(PROCESSED_DIR / "icd9_procedure.parquet", index=False)
     hcpcs.to_parquet(PROCESSED_DIR / "hcpcs.parquet", index=False)
-    print(f"-> wrote icd9_diagnosis.parquet, icd9_procedure.parquet, hcpcs.parquet")
+    print("-> wrote icd9_diagnosis.parquet, icd9_procedure.parquet, hcpcs.parquet")
 
     print("\n--- coverage against cleaned claims data ---")
     ip = pd.read_parquet(PROCESSED_DIR / "inpatient.parquet")

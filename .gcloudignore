@@ -1,0 +1,20 @@
+# What `gcloud builds submit` uploads (deploy/cloudrun.sh). Without this file
+# gcloud falls back to .gitignore, which would drop data/processed/ and ship
+# an image with no database or model in it.
+.gcloudignore
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+*.key
+*api_key*
+data/raw/
+eval_results/
+notebooks/
+tests/
+practice/
+.claude/

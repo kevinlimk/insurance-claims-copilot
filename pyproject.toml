@@ -1,0 +1,18 @@
+[project]
+name = "insurance-claims-copilot"
+version = "0.2.0"
+description = "RAG + tool-using LLM copilot over CMS synthetic Medicare claims (DE-SynPUF)"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+# Pyflakes (real bugs: undefined names, unused imports/variables) and
+# syntax errors. Style rules are left off on purpose for now.
+select = ["F", "E9"]

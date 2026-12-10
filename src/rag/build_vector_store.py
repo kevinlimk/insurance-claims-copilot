@@ -20,13 +20,14 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
-
 import chromadb
 import yaml
 
-GUIDELINES_DIR = Path(__file__).resolve().parents[2] / "data" / "reference" / "guidelines"
-CHROMA_DIR = Path(__file__).resolve().parents[2] / "data" / "processed" / "chroma_db"
+from src.config import CHROMA_DIR, PROCESSED_DIR, PROJECT_ROOT
+
+GUIDELINES_DIR = PROJECT_ROOT / "data" / "reference" / "guidelines"
 COLLECTION_NAME = "guideline_docs"
+NOTES_COLLECTION_NAME = "claim_notes"
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)
 SECTION_RE = re.compile(r"^## (.+)$", re.MULTILINE)
@@ -125,6 +126,39 @@ def main() -> None:
 
     for chunk in chunks:
         print(f"  - {chunk['id']}")
+
+    build_claim_notes_index(client)
+
+
+def build_claim_notes_index(client) -> None:
+    """Index the synthetic claim notes (Phase 5) into their own collection
+    for the search_claim_notes tool (ADR-046). Kept separate from the
+    guideline collection on purpose: notes are evidence about one
+    beneficiary, guidelines are policy, and mixing them would let a note
+    outrank the policy text for a policy question."""
+    import pandas as pd
+
+    notes_path = PROCESSED_DIR / "claim_notes.parquet"
+    try:
+        client.delete_collection(NOTES_COLLECTION_NAME)
+    except Exception:
+        pass
+    if not notes_path.exists():
+        print("[skip] claim_notes.parquet not found - search_claim_notes will have nothing to search")
+        return
+
+    notes = pd.read_parquet(notes_path)
+    collection = client.create_collection(NOTES_COLLECTION_NAME)
+    collection.add(
+        ids=[str(c) for c in notes["claim_id"]],
+        documents=notes["note_text"].tolist(),
+        metadatas=[
+            {"claim_id": str(r.claim_id), "desynpuf_id": r.desynpuf_id, "claim_type": r.claim_type,
+             "date_from": str(r.date_from)}
+            for r in notes.itertuples()
+        ],
+    )
+    print(f"Indexed {len(notes)} claim notes into Chroma collection '{NOTES_COLLECTION_NAME}'")
 
 
 if __name__ == "__main__":

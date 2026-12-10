@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.config import CLAUDE_MODEL
+
 PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
 PROMPTS_PATH = PROCESSED_DIR / "claim_note_prompts.jsonl"
 
@@ -156,7 +158,7 @@ def call_api(prompt: str) -> str:
 
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model="claude-sonnet-4-5",
+        model=CLAUDE_MODEL,
         max_tokens=200,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -173,7 +175,7 @@ def main() -> None:
         record = {**claim, "prompt": prompt, "prompt_version": "v1"}
         if os.environ.get("ANTHROPIC_API_KEY"):
             record["note_text"] = call_api(prompt)
-            record["generation_method"] = "anthropic_api:claude-sonnet-4-5"
+            record["generation_method"] = f"anthropic_api:{CLAUDE_MODEL}"
         records.append(record)
 
     with open(PROMPTS_PATH, "w") as f:

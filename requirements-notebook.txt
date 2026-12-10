@@ -1,0 +1,6 @@
+# Only needed to run notebooks/01_eda.ipynb.
+-r requirements.txt
+jupyter
+ipykernel
+matplotlib
+seaborn

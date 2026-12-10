@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # Chroma downloads its ~80 MB embedding model on first use; cache it
+      # so every run doesn't re-download it.
+      - name: Cache Chroma embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/chroma
+          key: chroma-onnx-all-MiniLM-L6-v2
+
+      - name: Lint
+        run: ruff check src app tests
+
+      # Runs against a small synthetic fixture database built by
+      # tests/conftest.py - no CMS download and no API key needed.
+      - name: Test
+        run: pytest
+
+  # Proves the Dockerfile still builds on every PR. CI has no data, so the
+  # image built here has an empty data/processed/ and is not pushed anywhere.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t claims-copilot:ci .
