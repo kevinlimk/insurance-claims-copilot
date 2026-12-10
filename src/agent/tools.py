@@ -17,15 +17,13 @@ table/column names.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import duckdb
 
 from src.agent.guardrails import run_query_with_timeout, validate_sql
 from src.model.predict import get_feature_importance, predict_risk
 from src.rag.retrieve import answer as rag_answer
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "insurance_claims.duckdb"
+from src.config import DB_PATH
 
 # This tool executes arbitrary agent-generated SQL text directly against a
 # real database file. read_only=True (Phase 9) turned out NOT to be
@@ -87,7 +85,10 @@ def build_tool_schemas() -> list[dict]:
                 "statistics (counts, sums, thresholds) - not for conceptual or policy questions. "
                 "Prefer the junction tables (inpatient_diagnoses, outpatient_hcpcs, etc.) over "
                 "the list-valued columns on the main tables when filtering by diagnosis/procedure/"
-                "HCPCS code - they're a simple join instead of a list function.\n\n"
+                "HCPCS code - they're a simple join instead of a list function. "
+                "The beneficiary table has ONE ROW PER BENEFICIARY PER YEAR (2008, 2009, 2010 "
+                "stacked, see the `year` column): use COUNT(DISTINCT DESYNPUF_ID) to count people, "
+                "or filter to a single year.\n\n"
                 f"Schema:\n{_schema_description()}"
             ),
             "input_schema": {

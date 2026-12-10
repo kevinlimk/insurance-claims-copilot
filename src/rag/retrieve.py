@@ -15,11 +15,11 @@ Two genuinely separable parts, same split as Phase 5:
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import chromadb
 
-CHROMA_DIR = Path(__file__).resolve().parents[2] / "data" / "processed" / "chroma_db"
+from src.config import CHROMA_DIR, CLAUDE_MODEL
+
 COLLECTION_NAME = "guideline_docs"
 
 # Placeholder cutoff, not a rigorously tuned threshold: observed distances
@@ -74,7 +74,7 @@ def call_api(prompt: str) -> str:
 
     client = anthropic.Anthropic()
     response = client.messages.create(
-        model="claude-sonnet-4-5",
+        model=CLAUDE_MODEL,
         max_tokens=400,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -96,7 +96,7 @@ def answer(query: str, k: int = 3) -> dict:
     result = {"query": query, "chunks": chunks, "prompt": prompt}
     if os.environ.get("ANTHROPIC_API_KEY"):
         result["answer"] = call_api(prompt)
-        result["generation_method"] = "anthropic_api:claude-sonnet-4-5"
+        result["generation_method"] = f"anthropic_api:{CLAUDE_MODEL}"
     return result
 
 

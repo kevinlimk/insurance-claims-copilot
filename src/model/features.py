@@ -30,10 +30,16 @@ FEATURE_COLUMNS = ["age", "sex_male"] + [c.lower() for c in CHRONIC_COND_COLS] +
 
 
 def build_features(con: duckdb.DuckDBPyConnection, desynpuf_ids: list[str] | None = None) -> pd.DataFrame:
+    # IDs are bound as a query parameter, never interpolated into the SQL
+    # text. They arrive from the agent (i.e. from LLM output), and an
+    # earlier f-string version allowed a crafted ID to break out of the
+    # string literal and run COPY ... TO on the risk-model tools'
+    # connection - see docs/DECISIONS.md ADR-040.
     id_filter = ""
+    params: list = []
     if desynpuf_ids is not None:
-        id_list = ", ".join(f"'{i}'" for i in desynpuf_ids)
-        id_filter = f"AND b09.DESYNPUF_ID IN ({id_list})"
+        id_filter = "AND b09.DESYNPUF_ID = ANY(?)"
+        params = [list(desynpuf_ids)]
 
     chronic_select = ", ".join(f"b09.{c} AS {c.lower()}" for c in CHRONIC_COND_COLS)
 
@@ -73,7 +79,7 @@ def build_features(con: duckdb.DuckDBPyConnection, desynpuf_ids: list[str] | Non
         LEFT JOIN prior_op po ON b09.DESYNPUF_ID = po.DESYNPUF_ID
         WHERE 1=1 {id_filter}
     """
-    df = con.sql(query).df()
+    df = con.execute(query, params).df()
     for col in [c.lower() for c in CHRONIC_COND_COLS]:
         df[col] = df[col].astype(int)
     return df

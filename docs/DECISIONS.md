@@ -1075,3 +1075,349 @@ being passed through faithfully from the source data. Worth being able
 to name this proactively if asked "did you check your data for internal
 consistency" - yes, and here's a specific example of what wasn't
 consistent and why that's expected for this dataset.
+
+---
+
+# Part 2: Hardening and productionization (December 2026)
+
+Part 1 (ADR-000 to ADR-039) built the system. Part 2 takes it from "works
+on my laptop as a demo" toward "could be run for real users". Each entry
+below is written for someone deploying a model for the first time: it
+explains the underlying concept, not just the change, and ends with the
+interview questions it prepares you for and how to answer them.
+
+A useful way to think about the whole of Part 2: a model in a notebook
+only has to be *right on average*. A model in production also has to be
+**safe** (untrusted input can't hurt you), **honest** (its numbers mean
+what they say), **robust** (one failure doesn't take everything down),
+**tested** (you find out it broke before users do) and **observable**
+(you can see what it's doing). Each ADR below maps to one of those.
+
+---
+
+## ADR-040: SQL injection in the risk-model tools reopened the ADR-036 exfiltration hole
+
+**Phase:** Hardening (Part 2, step 1) · **Property:** safe
+
+**What happened:** An audit of the whole repo found that `predict_risk`
+and `get_feature_importance` built their SQL with an f-string:
+
+```python
+id_list = ", ".join(f"'{i}'" for i in desynpuf_ids)
+id_filter = f"AND b09.DESYNPUF_ID IN ({id_list})"
+```
+
+The beneficiary ID comes from the agent, i.e. from LLM output. Passing
+the ID `x'); COPY (SELECT * FROM beneficiary) TO '/tmp/exfil.csv'; SELECT ...`
+closed the string literal early and ran a second statement. Tested for
+real against the actual database: it wrote the full 59.5 MB beneficiary
+table to disk. This is the exact attack ADR-036 closed for the SQL tool,
+reopened through a different door, because ADR-036's guardrails were only
+applied to `query_claims_db` and these connections were opened without
+`enable_external_access=False`.
+
+**The concept (for a first-time deployer):** *SQL injection* happens when
+data is pasted into the text of a query, so the database can't tell where
+your code ends and the data begins. The fix is never "escape the quotes
+more carefully"; it's **parameter binding**: send the query text and the
+values separately (`WHERE id = ANY(?)` plus `[ids]`), so the value can
+only ever be a value. In an LLM system this matters more than usual,
+because *every tool argument is untrusted input*. The model can be
+steered by a user's prompt, or by text inside a document it retrieved
+(prompt injection), into passing whatever string an attacker wants. Treat
+a tool argument exactly like a field on a public web form.
+
+The second lesson is **defense in depth**: a guardrail that protects one
+code path protects only that code path. ADR-036 was correct but scoped to
+one tool; the risk-model tools had their own connection and none of the
+protection.
+
+**The fix (three layers, any one of which blocks the attack):**
+1. `features.py` binds the IDs as a parameter (`DESYNPUF_ID = ANY(?)`),
+   never interpolated.
+2. `predict.py` validates the ID against the real format (all 343,644
+   DESYNPUF_IDs are exactly 16 uppercase hex characters) before it ever
+   reaches SQL, and raises `InvalidBeneficiaryIdError` otherwise.
+3. Every runtime connection in `predict.py` now opens with
+   `enable_external_access=False`, so even a future injection bug
+   couldn't write files.
+
+**Verified:** the same exploit string now raises `InvalidBeneficiaryIdError`
+and no file is written; normal predictions are unchanged in behavior. A
+regression test for the exploit is part of the test suite (ADR-044).
+
+**Interview angle:**
+- *"How do you secure an LLM agent's tools?"* Treat every tool argument
+  as untrusted user input. Validate it against a strict format, use
+  parameterized queries, run tools with least privilege (read-only, no
+  file/network access), and apply guardrails to every tool, not just the
+  obviously dangerous one. Then test it by actually attacking it.
+- *"Tell me about a security bug you found."* This one: found by audit,
+  reproduced with a real exploit, fixed in three independent layers, and
+  locked in with a regression test.
+
+---
+
+## ADR-041: Risk-model "probabilities" were ~4x too high; calibrated with isotonic regression
+
+**Phase:** Hardening (Part 2, step 1) · **Property:** honest
+
+**What happened:** The model was trained with `scale_pos_weight` (about
+9:1), a standard trick for imbalanced data where only 10% of people are
+high-cost. It helps the model *rank* people, but it distorts the scores:
+across all 112,754 scored beneficiaries the average predicted
+"probability" was 42%, against a true high-cost rate of 10%. The old
+"High" tier (score >= 0.5) contained 43% of the population, of whom only
+17.8% were actually high-cost. And because the guideline document also
+has a "High" tier (actual cost >= 90th percentile, with a case-management
+action attached), an agent following policy could have recommended case
+management for 43% of beneficiaries.
+
+**The concept:** There are two different questions you can ask of a
+classifier:
+- **Discrimination:** does it rank risky people above safe people?
+  Measured by AUC-ROC or average precision. Weighting doesn't hurt this.
+- **Calibration:** when it says 20%, do about 20% of those people
+  actually have the outcome? Measured by a calibration table (bin by
+  predicted probability, compare to actual rate) or the Brier score
+  (mean squared error of the probability). Weighting and many model types
+  break this.
+
+If anyone downstream reads the number as a probability (a UI showing
+"67%", a policy threshold, an LLM explaining it to a user, a pricing
+formula), it must be calibrated. The standard fix is to fit a small
+monotone mapping from raw score to probability on data the model wasn't
+trained on: **Platt scaling** (a logistic curve, good with little data)
+or **isotonic regression** (a step function, more flexible, needs more
+data; we have ~22k calibration rows, so isotonic). Because the map is
+monotone, ranking and AUC are unchanged.
+
+**The fix:**
+- `train.py` now does a 60/20/20 split: fit XGBoost on *train*, fit the
+  isotonic map on *calib*, report every metric on *test* (which neither
+  step saw, so the numbers aren't optimistic).
+- The calibration map, the population base rate and band cutoffs are
+  saved to `data/processed/risk_calibration.json` next to the model, and
+  `predict_risk` applies them.
+- The ambiguous "High/Medium/Low" tier is replaced by
+  `predicted_risk_band` ("Top 10% predicted risk", "Top 10-25%", "Below
+  top 25%"), ranked against the whole population, with an explicit note
+  that it is **not** the guideline's cost tier.
+- `get_feature_importance` now labels its SHAP output honestly: values
+  are log-odds contributions to the raw score (`base_value_log_odds`, not
+  the old `base_rate`, which was never a rate).
+
+**Results (test set, real run):**
+
+| | Before (raw) | After (calibrated) | Actual |
+|---|---|---|---|
+| Mean predicted probability | 0.420 | 0.099 | 0.100 |
+| Brier score (lower is better) | 0.2053 | 0.0825 | |
+| AUC-ROC | | 0.743 | |
+
+Calibration by quintile after the fix: predicted 1.4% / 3.4% / 8.6% /
+12.9% / 21.8% vs actual 1.2% / 3.6% / 8.6% / 13.4% / 21.8%.
+
+**A good story to tell:** the demo beneficiary `35F495900193DFA9` (9
+prior inpatient claims, $136k prior inpatient cost) used to show "67.2%,
+High". After calibration it's 9.7%, just under the 10% base rate. That
+looks wrong at first, but their actual 2010 cost was $4,670, below the
+$5,470 high-cost line. The old number was the misleading one. (It also
+matches ADR-035: the model learned that very heavy past inpatient use is
+already reflected in the other utilization features.)
+
+**Interview angle:**
+- *"Your model outputs 0.8. What does that mean?"* Only a probability if
+  it's calibrated; explain discrimination vs calibration, how you checked
+  (calibration table, Brier), and how you fixed it (isotonic on a
+  held-out split).
+- *"How do you handle class imbalance?"* Weighting or resampling helps
+  ranking but distorts probabilities, so recalibrate afterwards, and pick
+  metrics that suit imbalance (average precision, not accuracy).
+- *"Why three splits?"* Fitting the calibrator on training data would
+  just learn the model's overconfidence; evaluating on calibration data
+  would be optimistic. Each step needs data the previous one didn't see.
+- *"What should you watch in production?"* Calibration drifts before
+  AUC does; monitor predicted-vs-actual rates over time (see the
+  monitoring work later in Part 2).
+
+---
+
+## ADR-042: One failing tool call no longer crashes the agent
+
+**Phase:** Hardening (Part 2, step 1) · **Property:** robust
+
+**What happened:** `run_agent()` called each tool directly. Any
+exception (a SQL typo like a wrong column name, a guardrail block, an
+unknown beneficiary ID, a missing argument, an unknown tool name)
+propagated out and the user got a stack trace instead of an answer.
+LLM-written SQL gets a column name wrong fairly often, so this would have
+been the most common failure in real use.
+
+**The concept:** In an agent, tool errors are *expected*, not
+exceptional. The model is good at recovering if you tell it what went
+wrong: "column `nope` not found, candidates are ..." is enough for it to
+rewrite the query. The Anthropic tool-use API has a field for exactly
+this: return a `tool_result` with `is_error: true` and the error text.
+This is the agent version of a general production rule: **fail softly at
+the boundary, and put the error where something can act on it** (here,
+the model; for a web service, a structured error response and a log
+line).
+
+**The fix:** a new `execute_tool()` in `agent.py` wraps every tool call.
+It never raises: unknown tools, missing arguments and any exception come
+back as `{"error": "..."}` with `is_error=True`, and are recorded in the
+trace so the Streamlit UI can flag them. Tool results are now sent as
+JSON (`json.dumps`) instead of Python `str()`, which is what the model
+expects to read.
+
+Two related fixes in the same pass:
+- The SQL tool's description now tells the model that `beneficiary` has
+  one row per beneficiary *per year*. The Streamlit example query (and
+  ADR-039's "101,752 CHF beneficiaries") was actually counting
+  beneficiary-years; the real number of people is 59,446. An LLM would
+  make the same mistake without being told, so the schema description is
+  part of the fix, and the demo query now uses `COUNT(DISTINCT ...)`.
+- All paths and the Claude model ID now come from `src/config.py`,
+  overridable with `COPILOT_DATA_DIR` and `COPILOT_CLAUDE_MODEL`. The
+  model ID had been hardcoded in four files. Centralizing it is what makes
+  it possible to point tests at a fixture database (ADR-044), point a
+  container at a mounted volume, and upgrade the model in one line.
+
+**Interview angle:**
+- *"How do you make an agent reliable?"* Errors go back to the model as
+  tool results so it can self-correct; cap the number of turns (already
+  5) so it can't loop forever; log every tool call; evaluate whole
+  traces, not just final answers.
+- *"What's in a tool description?"* It's the model's only documentation.
+  Include the schema and the traps (like the per-year rows), say when NOT
+  to use the tool, and keep tools mutually exclusive.
+
+---
+
+## ADR-043: Pin every dependency to the versions the results were produced with
+
+**Phase:** Hardening (Part 2, step 2) · **Property:** reproducible
+
+**What happened:** `requirements.txt` listed bare package names
+(`duckdb`, `xgboost`, ...). That means "whatever is newest the day you
+install". While working on Part 2, a fresh install pulled DuckDB 2.0,
+which had already changed its Python API (a relation no longer has
+`fetchone()`), while Kevin's working environment, the one every number in
+this log was produced with, runs DuckDB 1.5.5.
+
+**The concept:** *Reproducibility* means someone else (a teammate, a CI
+server, a production container, you in six months) gets the same
+behavior from the same code. Three things have to be pinned for that:
+the **code** (a git commit), the **data and model artifacts** (a version
+or hash; more on this in later ADRs) and the **environment** (exact
+package versions). Unpinned dependencies are the most common reason "it
+worked on my machine" breaks in production. Serialized models are
+especially sensitive: an XGBoost or scikit-learn model saved with one
+version may load differently, or not at all, in another.
+
+**The decision:**
+- `requirements.txt` pins exact versions (`==`), copied from the virtual
+  environment the committed results were produced in (Python 3.13).
+- Split by purpose: `requirements.txt` (runtime, what a deployed container
+  installs), `requirements-dev.txt` (adds pytest and ruff for CI),
+  `requirements-notebook.txt` (Jupyter and plotting, only for the EDA
+  notebook). A production image shouldn't carry Jupyter.
+- `pyproject.toml` added for project metadata and tool configuration
+  (pytest, ruff).
+
+**Rejected alternative:** a lock-file tool (Poetry, uv, pip-tools) that
+also pins *transitive* dependencies with hashes. That is the stronger
+production choice and a sensible next step; plain `==` pins on direct
+dependencies were the smallest change that fixes the actual problem.
+
+**Interview angle:**
+- *"How do you make a training run reproducible?"* Pin code (commit),
+  environment (lock file or container image), data (version or hash) and
+  randomness (seeds; this project fixes `random_state=42` throughout).
+- *"What's the difference between `requirements.txt` with `==` and a lock
+  file?"* `==` pins what you asked for; a lock file also pins everything
+  *those* packages depend on, with hashes, so the install is
+  byte-for-byte identical.
+
+---
+
+## ADR-044: A pytest suite on a synthetic fixture database, run by GitHub Actions on every PR
+
+**Phase:** Hardening (Part 2, step 2) · **Property:** tested
+
+**What happened:** `tests/` was empty. Every check in Part 1 was done by
+hand, once. That catches the bug in front of you but not the regression
+six commits later, and the ADR-040 injection is a direct example: the
+ADR-036 fix was verified by hand, and a different code path reopened the
+same hole without anything noticing.
+
+**The concept:** Tests turn "I checked it once" into "it's checked on
+every change". For ML systems, test three different kinds of thing:
+1. **Code correctness** (ordinary unit tests): the guardrail blocks
+   `COPY`, the table flattener produces the right sentence, the agent
+   returns errors as tool results.
+2. **Data and leakage invariants**: properties that must always hold,
+   such as "adding a 2010 claim never changes a 2008-2009 feature" (ADR-033).
+   These catch the silent bugs that make an offline metric look great and
+   the production model useless.
+3. **Model quality as a regression gate**: an evaluation run with a
+   threshold. If retrieval accuracy drops below the recorded baseline,
+   the build fails, the same way a failing unit test would.
+
+*Continuous integration (CI)* runs all of it automatically on every push
+and pull request, so a change can't merge without passing. That's the
+foundation for everything else in deployment: you can only ship often if
+you can verify cheaply.
+
+The practical problem for ML repos is data: the real database needs a
+776 MB download and you can't (and shouldn't) put it in CI. The standard
+answer is a **fixture**: a small synthetic dataset with the same schema,
+built at test time.
+
+**What was built:**
+- `tests/fixture_data.py` generates ~600 made-up beneficiaries with the
+  exact table and column names and types of the real DuckDB file
+  (checked against it), with high cost driven by chronic conditions so the
+  model has something to learn.
+- `tests/conftest.py` points `COPILOT_DATA_DIR` (ADR-042) at a temporary
+  folder, then runs the project's **real** `build_db` and `train` code on
+  the fixture. So the tests exercise the actual pipeline, not mocks of it.
+  It also removes `ANTHROPIC_API_KEY` so no test can call the paid API.
+- 42 tests across four files:
+  - `test_sql_guardrails.py`: every attack from ADR-036 (COPY, PRAGMA,
+    stacked statements, file reads), the row cap, and the query timeout.
+  - `test_risk_model.py`: the ADR-040 exploit and malformed IDs are
+    rejected, parameter binding holds even with validation bypassed,
+    calibrated mean matches the base rate (ADR-041), and the leakage
+    invariant (ADR-033).
+  - `test_agent.py`: tool errors come back as `is_error` results, and a
+    scripted fake Anthropic client checks that the agent loop recovers
+    from a bad SQL query and stops at the turn cap. No key needed.
+  - `test_rag.py`: table flattening, doc parsing, unique chunk IDs, and
+    the full retrieval eval as a gate (doc accuracy 100%, refusals 100%,
+    section accuracy at least 75%).
+- `.github/workflows/ci.yml`: on every push to `main` and every pull
+  request, installs the pinned dependencies, lints with ruff (catches
+  undefined names and unused imports) and runs pytest. It caches pip and
+  Chroma's embedding model so runs stay fast.
+
+**What is deliberately not tested here:** answers that need a real LLM
+call (tool-selection accuracy, groundedness with an LLM judge). Those need
+an API key and cost money per run, so they belong in a separate,
+manually-triggered or scheduled eval job, which is Part 2 step 3.
+
+**Interview angle:**
+- *"How do you test an ML system?"* Three layers: unit tests for code,
+  invariant tests for data and leakage, and evaluation thresholds as
+  regression gates. Give an example of each from this repo.
+- *"How do you test code that calls an LLM?"* Mock the client with
+  scripted responses to test your orchestration logic deterministically
+  (`test_agent.py`); evaluate the model's actual behavior separately with
+  a labeled eval set, because that's non-deterministic and costs money.
+- *"How do you run tests without production data?"* A synthetic fixture
+  with the same schema, built by the real pipeline code, plus an
+  environment variable to point the code at it.
+- *"What does your CI do?"* Install pinned deps, lint, run tests,
+  including a quality gate on retrieval. A PR that breaks any of it can't
+  merge green.

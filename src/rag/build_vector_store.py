@@ -20,12 +20,12 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
-
 import chromadb
 import yaml
 
-GUIDELINES_DIR = Path(__file__).resolve().parents[2] / "data" / "reference" / "guidelines"
-CHROMA_DIR = Path(__file__).resolve().parents[2] / "data" / "processed" / "chroma_db"
+from src.config import CHROMA_DIR, PROJECT_ROOT
+
+GUIDELINES_DIR = PROJECT_ROOT / "data" / "reference" / "guidelines"
 COLLECTION_NAME = "guideline_docs"
 
 FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)

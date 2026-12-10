@@ -81,7 +81,10 @@ with tab_agent:
             st.write(result["answer"])
             st.markdown("### Tool trace")
             for step in result["trace"]:
-                with st.expander(f"{step['tool']}({step['input']})"):
+                label = f"{step['tool']}({step['input']})"
+                if step.get("is_error"):
+                    label = "Tool error: " + label
+                with st.expander(label):
                     st.json(step["result"])
 
 with tab_tools:
@@ -106,7 +109,7 @@ with tab_tools:
     with col2:
         st.markdown("#### SQL tool (Phase 6, read-only)")
         sql = st.text_area(
-            "SQL query", value="SELECT COUNT(*) AS n FROM beneficiary WHERE SP_CHF = true",
+            "SQL query", value="SELECT COUNT(DISTINCT DESYNPUF_ID) AS n FROM beneficiary WHERE SP_CHF = true",
             key="sql_query",
         )
         if st.button("Run query"):
@@ -128,7 +131,13 @@ with tab_tools:
             risk = predict_risk(bene_id)
             importance = get_feature_importance(bene_id)
             c1, c2 = st.columns(2)
-            c1.metric("High-cost probability", f"{risk['high_cost_probability']:.1%}", risk["tier"])
+            c1.metric(
+                "High-cost probability (calibrated)",
+                f"{risk['high_cost_probability']:.1%}",
+                risk["predicted_risk_band"],
+                delta_color="off",
+            )
+            c1.caption(f"Population base rate: {risk['population_base_rate']:.1%}")
             c2.json(importance["top_contributors"])
         except Exception as e:
             st.error(f"{type(e).__name__}: {e}")

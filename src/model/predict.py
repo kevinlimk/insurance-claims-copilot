@@ -1,26 +1,60 @@
-"""Serve the risk model for a single beneficiary: a probability
+"""Serve the risk model for a single beneficiary: a calibrated probability
 (predict_risk) and real computed SHAP feature attribution
 (get_feature_importance) - never an LLM narrating a guess at which
 features mattered, per docs/DECISIONS.md ADR-012.
+
+Both tools take a beneficiary ID that comes straight from LLM output, so
+it is validated against the DE-SynPUF ID format and bound as a query
+parameter, on a connection with external access disabled - see
+docs/DECISIONS.md ADR-040.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import re
 
 import duckdb
+import numpy as np
 import shap
 import xgboost as xgb
 
+from src.config import CALIBRATION_PATH, DB_PATH, MODEL_PATH
 from src.model.features import FEATURE_COLUMNS, build_features
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "insurance_claims.duckdb"
-MODEL_PATH = Path(__file__).resolve().parents[2] / "data" / "processed" / "risk_model.json"
 BACKGROUND_SAMPLE_SIZE = 100
 RANDOM_SEED = 42
 
+# Every DESYNPUF_ID in Sample 1 is exactly 16 uppercase hex characters
+# (checked against all 343,644 beneficiary rows).
+DESYNPUF_ID_RE = re.compile(r"^[0-9A-F]{16}$")
+
 _model = None
 _explainer = None
+_calibration = None
+
+
+class InvalidBeneficiaryIdError(ValueError):
+    pass
+
+
+class BeneficiaryNotFoundError(ValueError):
+    pass
+
+
+def validate_desynpuf_id(desynpuf_id: str) -> str:
+    if not isinstance(desynpuf_id, str):
+        raise InvalidBeneficiaryIdError("desynpuf_id must be a string.")
+    cleaned = desynpuf_id.strip().upper()
+    if not DESYNPUF_ID_RE.match(cleaned):
+        raise InvalidBeneficiaryIdError(
+            f"{desynpuf_id!r} is not a valid DESYNPUF_ID (expected 16 hexadecimal characters)."
+        )
+    return cleaned
+
+
+def _connect() -> duckdb.DuckDBPyConnection:
+    return duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": False})
 
 
 def _load_model() -> xgb.XGBClassifier:
@@ -31,20 +65,39 @@ def _load_model() -> xgb.XGBClassifier:
     return _model
 
 
+def _load_calibration() -> dict:
+    """Isotonic calibration map and population band cutoffs written by
+    train.py. See docs/DECISIONS.md ADR-041 for why the raw XGBoost output
+    can't be reported as a probability."""
+    global _calibration
+    if _calibration is None:
+        _calibration = json.loads(CALIBRATION_PATH.read_text())
+    return _calibration
+
+
+def calibrate(raw_scores: np.ndarray, calibration: dict) -> np.ndarray:
+    return np.interp(raw_scores, calibration["isotonic_x"], calibration["isotonic_y"])
+
+
+def risk_band(probability: float, calibration: dict) -> str:
+    cutoffs = calibration["band_cutoffs"]
+    if probability >= cutoffs["top_10_pct"]:
+        return "Top 10% predicted risk"
+    if probability >= cutoffs["top_25_pct"]:
+        return "Top 10-25% predicted risk"
+    return "Below top 25% predicted risk"
+
+
 def _load_explainer() -> shap.TreeExplainer:
     """Uses feature_perturbation="interventional" with a real background
-    sample, not SHAP's default tree_path_dependent mode. Verified directly
-    that the default mode gives misleading attributions here: for one
-    beneficiary, it reported a NEGATIVE contribution for ip_cost_08_09,
-    but zeroing that exact feature (holding everything else fixed) actually
-    DECREASED the prediction - i.e. the true marginal effect was positive.
-    tree_path_dependent is known to misattribute credit between correlated
-    features (ip_cost_08_09 correlates with ip/op claim counts here);
-    interventional mode uses real marginal interventions against an
-    explicit background instead. See docs/DECISIONS.md."""
+    sample, not SHAP's default tree_path_dependent mode, because the three
+    prior-utilization features are strongly correlated. Note this did NOT
+    remove the negative ip_cost_08_09 attribution for the high-utilizer
+    example - that turned out to be a legitimate Shapley credit split
+    between redundant features, not a bug. See docs/DECISIONS.md ADR-035."""
     global _explainer
     if _explainer is None:
-        con = duckdb.connect(str(DB_PATH), read_only=True)
+        con = _connect()
         try:
             background = build_features(con).sample(
                 n=BACKGROUND_SAMPLE_SIZE, random_state=RANDOM_SEED
@@ -58,13 +111,14 @@ def _load_explainer() -> shap.TreeExplainer:
 
 
 def _get_features(desynpuf_id: str):
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    desynpuf_id = validate_desynpuf_id(desynpuf_id)
+    con = _connect()
     try:
         df = build_features(con, desynpuf_ids=[desynpuf_id])
     finally:
         con.close()
     if len(df) == 0:
-        raise ValueError(
+        raise BeneficiaryNotFoundError(
             f"No 2008-2010 feature data for beneficiary {desynpuf_id} "
             "(not present in both the 2009 and 2010 beneficiary files)"
         )
@@ -73,21 +127,29 @@ def _get_features(desynpuf_id: str):
 
 def predict_risk(desynpuf_id: str) -> dict:
     df = _get_features(desynpuf_id)
-    model = _load_model()
-    proba = float(model.predict_proba(df[FEATURE_COLUMNS])[0, 1])
-    tier = "High" if proba >= 0.5 else ("Medium" if proba >= 0.25 else "Low")
+    calibration = _load_calibration()
+    raw = float(_load_model().predict_proba(df[FEATURE_COLUMNS])[0, 1])
+    proba = float(calibrate(np.array([raw]), calibration)[0])
     return {
-        "desynpuf_id": desynpuf_id,
+        "desynpuf_id": df["desynpuf_id"].iloc[0],
         "high_cost_probability": round(proba, 4),
-        "tier": tier,
-        "note": "Probability of 2010 cost landing in the top 10% (>= 90th percentile), "
-                "predicted from 2008-2009 features only.",
+        "population_base_rate": calibration["base_rate"],
+        "predicted_risk_band": risk_band(proba, calibration),
+        "note": (
+            "Calibrated probability that this beneficiary's 2010 cost lands in the top 10% "
+            "(>= 90th percentile), predicted from 2008-2009 features only. The band ranks this "
+            "prediction against the whole population. It is NOT the underwriting guideline's "
+            "cost tier, which is defined on actual trailing-12-month cost."
+        ),
     }
 
 
 def get_feature_importance(desynpuf_id: str) -> dict:
     """Real SHAP values for this beneficiary's prediction - what actually
-    drove the model's output, not an LLM's guess from eyeballing inputs."""
+    drove the model's output, not an LLM's guess from eyeballing inputs.
+    Values are in the model's raw log-odds space (before calibration):
+    signs and relative sizes are meaningful, absolute sizes are not
+    percentage points."""
     df = _get_features(desynpuf_id)
     explainer = _load_explainer()
     shap_values = explainer(df[FEATURE_COLUMNS])
@@ -97,8 +159,9 @@ def get_feature_importance(desynpuf_id: str) -> dict:
         key=lambda x: -abs(x[1]),
     )
     return {
-        "desynpuf_id": desynpuf_id,
-        "base_rate": round(float(shap_values.base_values[0]), 4),
+        "desynpuf_id": df["desynpuf_id"].iloc[0],
+        "base_value_log_odds": round(float(shap_values.base_values[0]), 4),
+        "units": "log-odds contribution to the raw (uncalibrated) model score",
         "top_contributors": [
             {"feature": name, "value": (bool(val) if name.startswith(("sp_", "sex_")) else float(val)),
              "shap_contribution": round(float(contrib), 4)}

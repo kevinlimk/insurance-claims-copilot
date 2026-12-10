@@ -69,7 +69,6 @@ def evaluate(k: int = 3) -> dict:
             })
             continue
 
-        docs_in_topk = [c["metadata"]["doc_title"] for c in chunks]
         doc_names_in_topk = [c["id"].split("::")[0] for c in chunks]
         doc_hit = expected_doc in doc_names_in_topk
 

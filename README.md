@@ -2,7 +2,9 @@
 
 A retrieval-augmented, tool-using LLM assistant for insurance claims and underwriting questions — built on CMS's synthetic Medicare claims data (DE-SynPUF) plus public-domain ICD-9-CM and HCPCS code references (this data predates ICD-10).
 
-> Status: ✅ All 13 planned phases complete. Real, honestly-reported gaps remain (tool-selection accuracy unmeasured, a 30-note pilot batch rather than a full corpus, RAG/risk-model tools not adversarially tested) — see `docs/DECISIONS.md` for every one of them, not just the successes.
+> Status: ✅ All 13 build phases complete. **Part 2 (hardening and productionization) in progress:** a SQL injection in the risk-model tools is fixed, risk probabilities are now calibrated, tool errors no longer crash the agent, and a 42-test pytest suite runs in CI. Real, honestly-reported gaps remain (tool-selection accuracy unmeasured, a 30-note pilot batch rather than a full corpus) — see `docs/DECISIONS.md` for every one of them, not just the successes.
+>
+> **Interview-prep note:** `docs/DECISIONS.md` Part 2 (ADR-040 onward) is written as a learning guide to deploying models: each entry explains the concept, the change, and the interview questions it prepares you for.
 
 ## Why This Project
 
@@ -66,7 +68,7 @@ The retrieval half (Phase 8, `src/rag/retrieve.py`) is runnable now: `python -m 
 
 The agent layer (Phase 9, `src/agent/`) wires the SQL store, RAG retrieval, and the risk model together as four tools via the Anthropic API's native tool-use — `python -m src.agent.agent "your question"` runs the full multi-turn loop when `ANTHROPIC_API_KEY` is set. The SQL tool opens its DuckDB connection `read_only=True` and caps result rows — a minimum safeguard, not the full guardrail set Phase 11 will add.
 
-The risk model (Phase 10, `src/model/`) predicts whether a beneficiary's **2010** cost lands in the high-cost tier (>=90th percentile), trained only on **2008-2009** features to avoid leakage. Run `python -m src.model.train` to rebuild it (test AUC-ROC 0.739). `predict_risk` and `get_feature_importance` are separate tools deliberately — the agent is required to call the latter (real computed SHAP values) rather than narrate a guess when asked what's driving a score. See `docs/DECISIONS.md` for a real SHAP investigation (a counterintuitive negative attribution for a highly-correlated feature, resolved by checking SHAP's additivity guarantee rather than assuming a bug).
+The risk model (Phase 10, `src/model/`) predicts whether a beneficiary's **2010** cost lands in the high-cost tier (>=90th percentile), trained only on **2008-2009** features to avoid leakage. Run `python -m src.model.train` to rebuild it (test AUC-ROC 0.743). Its output is **calibrated** with isotonic regression on a held-out split (ADR-041): the raw class-weighted scores averaged 42% against a 10% true rate, the calibrated ones average 9.9%. `predict_risk` reports that probability plus a population `predicted_risk_band`, deliberately named differently from the guideline document's cost tiers. `predict_risk` and `get_feature_importance` are separate tools deliberately — the agent is required to call the latter (real computed SHAP values) rather than narrate a guess when asked what's driving a score. See `docs/DECISIONS.md` for a real SHAP investigation (a counterintuitive negative attribution for a highly-correlated feature, resolved by checking SHAP's additivity guarantee rather than assuming a bug).
 
 Phase 11's guardrails (`src/agent/guardrails.py`) exist because Phase 9's `read_only=True` connection turned out **not** to be sufficient on its own — tested directly rather than assumed, `COPY beneficiary TO '/tmp/x.csv'` actually wrote the full table to disk before an unrelated line of code happened to raise an exception that looked like a block. Closed with three independently-verified layers: `enable_external_access=False` (blocks COPY/ATTACH/file I/O), a SELECT/WITH-only statement allowlist (closes `PRAGMA` and anything engine-level config doesn't cover), and a wall-clock query timeout via `con.interrupt()` (verified against a real 5.5M×5.5M cross join). See `docs/DECISIONS.md` ADR-036.
 
@@ -96,7 +98,7 @@ git clone https://github.com/<your-username>/insurance-claims-copilot.git
 cd insurance-claims-copilot
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt        # pinned runtime deps (requirements-dev.txt adds pytest/ruff)
 python -m src.ingestion.download_synpuf
 python -m src.cleaning.clean_synpuf
 python -m src.ingestion.download_reference
@@ -110,6 +112,18 @@ streamlit run app/streamlit_app.py
 
 The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The next builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. The next chunks the guideline docs by section and embeds them into a Chroma vector store at `data/processed/chroma_db/` — the retrieval half of Phase 8/9's document-search tool — using Chroma's bundled local embedding model (no API key needed). `train` builds the XGBoost risk model. All scripts skip/overwrite deterministically, so re-running them is safe.
 
+**Already built the data before Part 2?** Re-run `python -m src.model.train`: the risk model now also writes `data/processed/risk_calibration.json`, which `predict_risk` needs.
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+ruff check src app tests
+pytest
+```
+
+The suite builds a small synthetic fixture database with the real pipeline code (no CMS download, no API key) and covers the SQL guardrails, the risk-model injection fix and calibration, leakage, the agent's error handling and the retrieval eval as a quality gate. GitHub Actions runs it on every pull request (`.github/workflows/ci.yml`). See ADR-044.
+
 `streamlit run app/streamlit_app.py` launches the demo interface — an "Explore the Tools Directly" tab works with no API key at all (real SQL/retrieval/risk-model calls against the pipeline above), and an "Ask the Agent" tab for the full multi-tool loop, which needs an Anthropic API key entered in the sidebar (never stored — set for the browser session only).
 
 ## Evaluation Results
@@ -120,6 +134,7 @@ The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary su
 | Retrieval exact-section accuracy | **75%** (6/8) | Same run, stricter metric (top-1 must be the exact expected section) |
 | Out-of-scope refusal accuracy | **100%** (2/2) | Same run — confirms Phase 8's distance-threshold short-circuit (ADR-028) |
 | Claim note groundedness | **87.5%** (7/8 sampled) | Manually judged against the exact LLM-as-judge rubric in `src/eval/groundedness_eval.py`, no API key available — see `docs/DECISIONS.md` ADR-037 for the one real failure found and why it's genuine, not a nitpick |
+| Risk model calibration | **Brier 0.205 → 0.083**; mean predicted 0.420 → 0.099 (actual 0.100) | `python -m src.model.train`, held-out test split, isotonic calibration — see ADR-041 |
 | Agent tool-selection accuracy | **Not yet measured** | Harness exists (`src/eval/tool_selection_eval.py`) but requires the live agent loop (Phase 9) to run — a manual proxy would be circular (the labels are our own judgment), so this is left as an honest, explicit gap rather than faked |
 
 Full reasoning, including the one groundedness failure found and why tool-selection couldn't be validated the same way as the others, is in `docs/DECISIONS.md` ADR-037.

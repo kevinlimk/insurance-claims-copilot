@@ -17,9 +17,11 @@ without one.
 
 from __future__ import annotations
 
+import json
 import os
 
 from src.agent.tools import TOOL_DISPATCH, build_tool_schemas
+from src.config import CLAUDE_MODEL
 
 SYSTEM_PROMPT = """You are an assistant for insurance underwriting and claims questions over a Medicare claims dataset (CMS DE-SynPUF, synthetic data).
 
@@ -33,6 +35,26 @@ Hard rules:
 - Cite which tool/source grounds each claim in your final answer."""
 
 
+def execute_tool(name: str, tool_input: dict) -> tuple[dict, bool]:
+    """Run one tool call and never let it raise.
+
+    A failing tool call (a SQL typo, a guardrail block, an unknown
+    beneficiary ID, a missing argument) used to propagate out of
+    run_agent() and kill the whole answer. Now the error goes back to the
+    model as an `is_error` tool result so it can correct its SQL, try a
+    different tool, or tell the user what it couldn't find - see
+    docs/DECISIONS.md ADR-042.
+    """
+    if name not in TOOL_DISPATCH:
+        return {"error": f"Unknown tool {name!r}. Available tools: {sorted(TOOL_DISPATCH)}"}, True
+    try:
+        return TOOL_DISPATCH[name](tool_input), False
+    except KeyError as e:
+        return {"error": f"Missing required argument {e} for tool {name!r}."}, True
+    except Exception as e:  # noqa: BLE001 - every failure is reported back to the model
+        return {"error": f"{type(e).__name__}: {e}"}, True
+
+
 def run_agent(user_question: str, max_turns: int = 5) -> dict:
     import anthropic
 
@@ -42,7 +64,7 @@ def run_agent(user_question: str, max_turns: int = 5) -> dict:
 
     for _ in range(max_turns):
         response = client.messages.create(
-            model="claude-sonnet-4-5",
+            model=CLAUDE_MODEL,
             max_tokens=1024,
             system=SYSTEM_PROMPT,
             tools=build_tool_schemas(),
@@ -57,12 +79,13 @@ def run_agent(user_question: str, max_turns: int = 5) -> dict:
 
         tool_results = []
         for block in tool_uses:
-            result = TOOL_DISPATCH[block.name](block.input)
-            trace.append({"tool": block.name, "input": block.input, "result": result})
+            result, is_error = execute_tool(block.name, block.input)
+            trace.append({"tool": block.name, "input": block.input, "result": result, "is_error": is_error})
             tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": block.id,
-                "content": str(result),
+                "content": json.dumps(result, default=str),
+                "is_error": is_error,
             })
         messages.append({"role": "user", "content": tool_results})
 

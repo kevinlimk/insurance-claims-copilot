@@ -1,35 +1,27 @@
-# Core — populated incrementally as each phase is built.
-# Phase 1: no runtime deps yet beyond stdlib.
-pandas
+# Runtime dependencies, pinned to the exact versions the committed
+# results (eval numbers, model metrics) were produced with. Unpinned
+# requirements mean a fresh install months later can silently pick up a
+# breaking change - see docs/DECISIONS.md ADR-043.
 
-# Phase 2: data acquisition
-requests
+# Data acquisition, cleaning, storage
+pandas==3.0.3
+pyarrow==24.0.0
+requests==2.34.2
+duckdb==1.5.5
 
-# Phase 3: cleaning (Parquet output)
-pyarrow
+# RAG: embeddings and vector store
+chromadb==1.5.9
+onnxruntime==1.28.0
+pyyaml==6.0.3
 
-# Phase 3: exploration notebook
-jupyter
-ipykernel
-matplotlib
-seaborn
+# Risk model
+numpy==2.4.6
+xgboost==3.3.0
+scikit-learn==1.9.0
+shap==0.52.0
 
-# Phase 5: synthetic claim note generation (only needed when
-# ANTHROPIC_API_KEY is set to actually call the API; see docs/DECISIONS.md
-# ADR-023 for how the initial pilot batch was generated without it)
-anthropic
+# LLM calls (agent, RAG generation, note generation, LLM judge)
+anthropic==0.120.2
 
-# Phase 6: structured SQL data store
-duckdb
-
-# Phase 7: embeddings & vector store
-chromadb
-pyyaml
-
-# Phase 10: classical risk model
-xgboost
-scikit-learn
-shap
-
-# Phase 13: Streamlit demo interface
-streamlit
+# Demo interface
+streamlit==1.60.0

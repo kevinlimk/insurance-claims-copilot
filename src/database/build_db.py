@@ -17,12 +17,9 @@ stale, hand-edited state.
 from __future__ import annotations
 
 import sys
-from pathlib import Path
-
 import duckdb
 
-PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
-DB_PATH = PROCESSED_DIR / "insurance_claims.duckdb"
+from src.config import DB_PATH, PROCESSED_DIR
 
 CORE_TABLES = [
     "beneficiary", "inpatient", "outpatient", "rx",
