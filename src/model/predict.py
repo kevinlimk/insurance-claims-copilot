@@ -24,6 +24,7 @@ from src.model.features import FEATURE_COLUMNS, build_features
 
 BACKGROUND_SAMPLE_SIZE = 100
 RANDOM_SEED = 42
+TOP_N_CONTRIBUTORS = 5
 
 # Every DESYNPUF_ID in Sample 1 is exactly 16 uppercase hex characters
 # (checked against all 343,644 beneficiary rows).
@@ -77,6 +78,13 @@ def _load_calibration() -> dict:
 
 def calibrate(raw_scores: np.ndarray, calibration: dict) -> np.ndarray:
     return np.interp(raw_scores, calibration["isotonic_x"], calibration["isotonic_y"])
+
+
+def band_cutoffs() -> dict:
+    """Population base rate and the calibrated-probability cutoffs for the
+    top-10% and top-25% risk bands, for displaying a score in context."""
+    calibration = _load_calibration()
+    return {"base_rate": calibration["base_rate"], **calibration["band_cutoffs"]}
 
 
 def risk_band(probability: float, calibration: dict) -> str:
@@ -144,7 +152,7 @@ def predict_risk(desynpuf_id: str) -> dict:
     }
 
 
-def get_feature_importance(desynpuf_id: str) -> dict:
+def get_feature_importance(desynpuf_id: str, top_n: int = TOP_N_CONTRIBUTORS) -> dict:
     """Real SHAP values for this beneficiary's prediction - what actually
     drove the model's output, not an LLM's guess from eyeballing inputs.
     Values are in the model's raw log-odds space (before calibration):
@@ -158,13 +166,22 @@ def get_feature_importance(desynpuf_id: str) -> dict:
         zip(FEATURE_COLUMNS, shap_values.values[0], df[FEATURE_COLUMNS].iloc[0]),
         key=lambda x: -abs(x[1]),
     )
+    base_value = float(shap_values.base_values[0])
+    # SHAP values are additive: base value + every feature's contribution
+    # = the model's raw output for this beneficiary. Returning the total and
+    # the sum of the features outside the top 5 lets a waterfall chart add
+    # up exactly, instead of silently dropping the long tail (ADR-060).
+    model_output = base_value + float(shap_values.values[0].sum())
+    other = sum(float(c) for _, c, _ in contributions[top_n:])
     return {
         "desynpuf_id": df["desynpuf_id"].iloc[0],
-        "base_value_log_odds": round(float(shap_values.base_values[0]), 4),
+        "base_value_log_odds": round(base_value, 4),
+        "model_output_log_odds": round(model_output, 4),
+        "other_features_contribution": round(other, 4),
         "units": "log-odds contribution to the raw (uncalibrated) model score",
         "top_contributors": [
             {"feature": name, "value": (bool(val) if name.startswith(("sp_", "sex_")) else float(val)),
              "shap_contribution": round(float(contrib), 4)}
-            for name, contrib, val in contributions[:5]
+            for name, contrib, val in contributions[:top_n]
         ],
     }
