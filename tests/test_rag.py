@@ -29,12 +29,26 @@ def test_chunk_ids_unique_and_tables_flattened():
 
 
 def test_retrieval_eval_meets_baseline(vector_store):
+    """Recorded baselines (ADR-045). A change that drops any of these
+    fails CI."""
     from src.eval.retrieval_eval import evaluate
 
-    summary = evaluate()["summary"]
-    assert summary["doc_accuracy_at_k"] == 1.0
-    assert summary["refuse_accuracy"] == 1.0
-    assert summary["section_accuracy_at_1"] >= 0.75
+    by_split = evaluate()["by_split"]
+    for split in ("dev", "test"):
+        assert by_split[split]["doc_accuracy_at_k"] == 1.0
+        assert by_split[split]["section_recall_at_k"] == 1.0
+        assert by_split[split]["false_refusal_rate"] == 0.0
+    assert by_split["dev"]["refuse_accuracy"] == 1.0
+    assert by_split["test"]["refuse_accuracy"] >= 0.8
+
+
+def test_tuned_threshold_separates_dev_split(vector_store):
+    from src.eval.retrieval_eval import load_dataset, run_queries, tune_threshold
+    from src.rag.retrieve import NO_MATCH_DISTANCE_THRESHOLD
+
+    tuned = tune_threshold(run_queries(load_dataset("dev")))
+    assert tuned["errors"] == 0
+    assert tuned["max_in_scope_distance"] < NO_MATCH_DISTANCE_THRESHOLD < tuned["min_out_of_scope_distance"]
 
 
 def test_out_of_scope_short_circuits_without_llm(vector_store):

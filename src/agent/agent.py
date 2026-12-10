@@ -19,13 +19,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 from src.agent.tools import TOOL_DISPATCH, build_tool_schemas
 from src.config import CLAUDE_MODEL
 
 SYSTEM_PROMPT = """You are an assistant for insurance underwriting and claims questions over a Medicare claims dataset (CMS DE-SynPUF, synthetic data).
 
-You have four tools: a SQL tool for specific beneficiary/claim data and aggregate statistics, a document search tool for underwriting policy/guideline questions, a risk prediction tool for a beneficiary's high-cost probability, and a feature importance tool for what's actually driving a given risk score. You may call any of them, in any combination or sequence, before answering.
+You have six tools: a SQL tool for specific beneficiary/claim data and aggregate statistics, a document search tool for underwriting policy/guideline questions, a risk prediction tool for a beneficiary's high-cost probability, a feature importance tool for what's actually driving a given risk score, a code lookup tool that decodes ICD-9/HCPCS codes, and a claim notes search tool for what free-text claim notes say. You may call any of them, in any combination or sequence, before answering.
 
 Hard rules:
 - Ground every factual claim in a tool result. Do not answer from general knowledge about Medicare, insurance, or medical conditions - only from what the tools actually return.
@@ -55,32 +56,53 @@ def execute_tool(name: str, tool_input: dict) -> tuple[dict, bool]:
         return {"error": f"{type(e).__name__}: {e}"}, True
 
 
-def run_agent(user_question: str, max_turns: int = 5) -> dict:
+def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None) -> dict:
+    """Returns the answer, the full tool trace, and token usage/latency so
+    every run can be costed and monitored (ADR-047)."""
     import anthropic
 
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
     messages = [{"role": "user", "content": user_question}]
+    tools = build_tool_schemas()
     trace = []
+    usage = {"llm_calls": 0, "input_tokens": 0, "output_tokens": 0}
+    started = time.perf_counter()
+
+    def _result(answer: str) -> dict:
+        return {
+            "answer": answer,
+            "trace": trace,
+            "usage": usage,
+            "latency_s": round(time.perf_counter() - started, 2),
+            "model": CLAUDE_MODEL,
+        }
 
     for _ in range(max_turns):
         response = client.messages.create(
             model=CLAUDE_MODEL,
             max_tokens=1024,
             system=SYSTEM_PROMPT,
-            tools=build_tool_schemas(),
+            tools=tools,
             messages=messages,
         )
+        usage["llm_calls"] += 1
+        response_usage = getattr(response, "usage", None)
+        usage["input_tokens"] += getattr(response_usage, "input_tokens", 0) or 0
+        usage["output_tokens"] += getattr(response_usage, "output_tokens", 0) or 0
         messages.append({"role": "assistant", "content": response.content})
 
         tool_uses = [b for b in response.content if b.type == "tool_use"]
         if not tool_uses:
-            final_text = "".join(b.text for b in response.content if b.type == "text")
-            return {"answer": final_text, "trace": trace}
+            return _result("".join(b.text for b in response.content if b.type == "text"))
 
         tool_results = []
         for block in tool_uses:
+            tool_started = time.perf_counter()
             result, is_error = execute_tool(block.name, block.input)
-            trace.append({"tool": block.name, "input": block.input, "result": result, "is_error": is_error})
+            trace.append({
+                "tool": block.name, "input": block.input, "result": result, "is_error": is_error,
+                "latency_s": round(time.perf_counter() - tool_started, 3),
+            })
             tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": block.id,
@@ -89,7 +111,7 @@ def run_agent(user_question: str, max_turns: int = 5) -> dict:
             })
         messages.append({"role": "user", "content": tool_results})
 
-    return {"answer": "Max turns reached without a final answer.", "trace": trace}
+    return _result("Max turns reached without a final answer.")
 
 
 if __name__ == "__main__":

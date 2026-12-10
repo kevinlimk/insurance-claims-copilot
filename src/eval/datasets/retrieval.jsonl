@@ -1,0 +1,38 @@
+{"split": "dev", "query": "When should a CHF patient be flagged for case management?", "expected_doc": "chf_readmission_risk", "expected_section": "Recommended Action"}
+{"split": "dev", "query": "What are the CHF readmission risk criteria?", "expected_doc": "chf_readmission_risk", "expected_section": "Risk Criteria"}
+{"split": "dev", "query": "What tier is a beneficiary in if their cost is very high?", "expected_doc": "high_cost_claimant_management", "expected_section": "Risk Tiers"}
+{"split": "dev", "query": "How often should a diabetic beneficiary have an outpatient visit?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Monitoring Expectations"}
+{"split": "dev", "query": "What should happen if someone is readmitted to the hospital multiple times?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": null}
+{"split": "dev", "query": "What's the relationship between the risk model and the cost tiers?", "expected_doc": "high_cost_claimant_management", "expected_section": "Relationship to the Risk Model"}
+{"split": "dev", "query": "When should a diabetic patient be escalated for care management outreach?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Escalation Criteria"}
+{"split": "dev", "query": "What's the review process for a beneficiary with repeat inpatient admissions?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": "Review Process"}
+{"split": "dev", "query": "Why does CHF matter for readmission risk?", "expected_doc": "chf_readmission_risk", "expected_section": null}
+{"split": "dev", "query": "What are the criteria for reviewing a beneficiary's inpatient history in general?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": "Review Criteria"}
+{"split": "dev", "query": "What is the copay for an MRI of the knee?", "expected_doc": null, "expected_section": null}
+{"split": "dev", "query": "What's the weather forecast for tomorrow?", "expected_doc": null, "expected_section": null}
+{"split": "dev", "query": "How many heart failure hospitalizations in a year trigger a referral?", "expected_doc": "chf_readmission_risk", "expected_section": "Risk Criteria"}
+{"split": "dev", "query": "Which ICD-9 codes count as a CHF-related admission?", "expected_doc": "chf_readmission_risk", "expected_section": "Risk Criteria"}
+{"split": "dev", "query": "What percentile of cost puts someone in the medium tier?", "expected_doc": "high_cost_claimant_management", "expected_section": "Risk Tiers"}
+{"split": "dev", "query": "Does diabetic ketoacidosis count as a sign of poor glucose control?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Monitoring Expectations"}
+{"split": "dev", "query": "How do I submit a claim appeal for a denied procedure?", "expected_doc": null, "expected_section": null}
+{"split": "dev", "query": "What is the Part D deductible for prescription drugs?", "expected_doc": null, "expected_section": null}
+{"split": "dev", "query": "Who is the CEO of the insurance company?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "A member was readmitted 20 days after a heart failure stay. Does that meet the elevated risk definition?", "expected_doc": "chf_readmission_risk", "expected_section": "Risk Criteria"}
+{"split": "test", "query": "When does a heart failure patient need underwriting review at renewal?", "expected_doc": "chf_readmission_risk", "expected_section": "Recommended Action"}
+{"split": "test", "query": "Why are repeat CHF admissions a good signal for prioritizing case managers?", "expected_doc": "chf_readmission_risk", "expected_section": "Rationale"}
+{"split": "test", "query": "What qualifies someone for the very high cost tier?", "expected_doc": "high_cost_claimant_management", "expected_section": "Risk Tiers"}
+{"split": "test", "query": "What share of total spend comes from the most expensive members?", "expected_doc": "high_cost_claimant_management", "expected_section": "Purpose"}
+{"split": "test", "query": "Why focus management effort on the costliest claimants?", "expected_doc": "high_cost_claimant_management", "expected_section": "Rationale"}
+{"split": "test", "query": "What counts as a monitoring gap for a diabetic member?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Escalation Criteria"}
+{"split": "test", "query": "Which diabetic members should be prioritized highest for outreach?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Escalation Criteria"}
+{"split": "test", "query": "Why is a missed outpatient diabetes visit an early warning sign?", "expected_doc": "diabetes_chronic_care_management", "expected_section": "Rationale"}
+{"split": "test", "query": "How many admissions of any kind in a year trigger an inpatient history review?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": "Review Criteria"}
+{"split": "test", "query": "If repeat admissions are unrelated to each other, which guideline applies?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": "Review Process"}
+{"split": "test", "query": "Is a 30-day readmission for a different diagnosis still reviewed?", "expected_doc": "inpatient_readmission_review_policy", "expected_section": "Review Criteria"}
+{"split": "test", "query": "Does the risk model replace the cost tier policy?", "expected_doc": "high_cost_claimant_management", "expected_section": "Relationship to the Risk Model"}
+{"split": "test", "query": "What is the prior authorization process for a knee replacement?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "How much does Medicare pay for an ambulance ride?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "What is the out-of-network reimbursement rate for physical therapy?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "Can you recommend a good restaurant near the hospital?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "What are the dental coverage limits for seniors?", "expected_doc": null, "expected_section": null}
+{"split": "test", "query": "How do I reset my member portal password?", "expected_doc": null, "expected_section": null}

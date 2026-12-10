@@ -111,6 +111,22 @@ def build(processed_dir: Path) -> None:
         "hcpcs": pd.DataFrame({"code": ["G0008"], "long_description": ["Administration of influenza virus vaccine"],
                                "short_description": ["Admin influenza virus vac"]}),
     }
+    tables["claim_notes"] = pd.DataFrame([
+        {"claim_id": "IP1", "desynpuf_id": KNOWN_ID, "claim_type": "inpatient", "date_from": "2009-03-02",
+         "date_to": "2009-03-05", "age": 80, "sex": "male", "chronic_conditions": ["congestive heart failure"],
+         "diagnosis_desc": ["Congestive heart failure, unspecified"], "procedure_desc": [], "hcpcs_desc": [],
+         "payment_amt": 9000.0, "prompt": "", "prompt_version": "v1",
+         "note_text": "Case manager note: inpatient stay for congestive heart failure; schedule a post-discharge "
+                      "follow-up visit and review medication adherence.",
+         "generation_method": "fixture"},
+        {"claim_id": "OP2", "desynpuf_id": ids[1], "claim_type": "outpatient", "date_from": "2008-06-10",
+         "date_to": "2008-06-10", "age": 70, "sex": "female", "chronic_conditions": ["diabetes"],
+         "diagnosis_desc": ["Diabetes mellitus without complication"], "procedure_desc": [],
+         "hcpcs_desc": ["Administration of influenza virus vaccine"], "payment_amt": 120.0, "prompt": "",
+         "prompt_version": "v1",
+         "note_text": "Adjuster note: routine outpatient diabetes visit with influenza vaccine administered.",
+         "generation_method": "fixture"},
+    ])
     tables["inpatient"]["hcpcs_codes"] = tables["inpatient"]["hcpcs_codes"].astype(object)
     for name, df in tables.items():
         df.to_parquet(processed_dir / f"{name}.parquet", index=False)

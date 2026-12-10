@@ -21,7 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
 
-from src.agent.tools import predict_risk, get_feature_importance, query_claims_db, search_reference_docs
+from src.agent.tools import (
+    get_feature_importance,
+    lookup_code,
+    predict_risk,
+    query_claims_db,
+    search_claim_notes,
+    search_reference_docs,
+)
 
 st.set_page_config(page_title="Insurance Claims Copilot", layout="wide")
 
@@ -32,8 +39,11 @@ with st.sidebar:
         "set for this browser session only.",
         type="password",
     )
-    if api_key:
-        os.environ["ANTHROPIC_API_KEY"] = api_key
+    # The key is passed straight to this request's Anthropic client and kept
+    # only in this browser session's widget state. It is NOT written to
+    # os.environ: that is process-wide, so on a shared server one visitor's
+    # key would be used for every other visitor (ADR-046).
+    api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
 
     st.markdown("---")
     st.markdown(
@@ -53,9 +63,10 @@ tab_agent, tab_tools = st.tabs(["Ask the Agent", "Explore the Tools Directly"])
 
 with tab_agent:
     st.markdown(
-        "The agent decides which of four tools to call — SQL lookup, guideline "
-        "retrieval, risk prediction, or feature-importance explanation — and can "
-        "combine them. Requires an API key in the sidebar."
+        "The agent decides which of six tools to call — SQL lookup, guideline "
+        "retrieval, risk prediction, feature-importance explanation, medical code "
+        "lookup, or claim-note search — and can combine them. Requires an API key "
+        "in the sidebar."
     )
     example_questions = [
         "What does our underwriting guidance say about CHF readmission risk?",
@@ -70,15 +81,21 @@ with tab_agent:
         question = st.text_input("Your question")
 
     if st.button("Ask", disabled=not question):
-        if not os.environ.get("ANTHROPIC_API_KEY"):
+        if not api_key:
             st.error("Add an Anthropic API key in the sidebar to run the live agent.")
         else:
             from src.agent.agent import run_agent
 
             with st.spinner("Running agent..."):
-                result = run_agent(question)
+                result = run_agent(question, api_key=api_key)
             st.markdown("### Answer")
             st.write(result["answer"])
+            usage = result["usage"]
+            st.caption(
+                f"{result['model']} · {usage['llm_calls']} LLM calls · "
+                f"{usage['input_tokens']:,} input / {usage['output_tokens']:,} output tokens · "
+                f"{result['latency_s']}s"
+            )
             st.markdown("### Tool trace")
             for step in result["trace"]:
                 label = f"{step['tool']}({step['input']})"
@@ -141,3 +158,28 @@ with tab_tools:
             c2.json(importance["top_contributors"])
         except Exception as e:
             st.error(f"{type(e).__name__}: {e}")
+
+    st.markdown("---")
+    col3, col4 = st.columns(2)
+
+    with col3:
+        st.markdown("#### Medical code lookup")
+        code_query = st.text_input("Code or keyword", value="428.0", key="code_query")
+        if st.button("Look up"):
+            try:
+                st.dataframe(lookup_code(code_query)["matches"])
+            except Exception as e:
+                st.error(f"{type(e).__name__}: {e}")
+
+    with col4:
+        st.markdown("#### Claim notes search")
+        notes_query = st.text_input("Search notes", value="follow-up care coordination", key="notes_query")
+        if st.button("Search notes"):
+            try:
+                result = search_claim_notes(notes_query)
+                st.caption(result.get("disclosure", ""))
+                for n in result["notes"]:
+                    with st.expander(f"{n['claim_type']} claim {n['claim_id']} · {n['desynpuf_id']} (distance={n['distance']})"):
+                        st.write(n["note_text"])
+            except Exception as e:
+                st.error(f"{type(e).__name__}: {e}")

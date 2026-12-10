@@ -22,13 +22,13 @@ from src.config import CHROMA_DIR, CLAUDE_MODEL
 
 COLLECTION_NAME = "guideline_docs"
 
-# Placeholder cutoff, not a rigorously tuned threshold: observed distances
-# for genuinely on-topic test queries clustered 0.72-1.03, while an
-# intentionally out-of-scope query's best match was 1.29. This gap is
-# based on a handful of manual test queries, not a calibrated evaluation
-# set - Phase 12 should replace this with a threshold tuned against real
-# labeled query/relevance pairs rather than five ad hoc examples.
-NO_MATCH_DISTANCE_THRESHOLD = 1.15
+# Tuned, not hand-picked (ADR-045): chosen on the dev split of
+# src/eval/datasets/retrieval.jsonl with `python -m src.eval.retrieval_eval
+# --tune` as the midpoint of the gap between the farthest in-scope query
+# (1.107) and the closest out-of-scope one (1.219). The original 1.15 was
+# eyeballed from five ad hoc queries. Measured on the untouched test
+# split, not on the data it was tuned on.
+NO_MATCH_DISTANCE_THRESHOLD = 1.163
 NO_MATCH_MESSAGE = (
     "I don't have information on that in the underwriting guideline corpus. "
     "This system can only answer questions covered by its reference documents "
@@ -59,6 +59,31 @@ def retrieve(query: str, k: int = 3) -> list[dict]:
             res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0]
         )
     ]
+
+
+def search_claim_notes(query: str, desynpuf_id: str | None = None, k: int = 5) -> dict:
+    """Semantic search over the synthetic claim notes (ADR-046). Returns
+    the matching notes themselves, with no LLM step: notes are evidence for
+    the agent to reason over, not a corpus to summarize."""
+    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+    collection = client.get_collection("claim_notes")
+    where = None
+    if desynpuf_id:
+        from src.model.predict import validate_desynpuf_id
+
+        where = {"desynpuf_id": validate_desynpuf_id(desynpuf_id)}
+    n_results = min(k, collection.count())
+    if n_results == 0:
+        return {"query": query, "notes": []}
+    res = collection.query(query_texts=[query], n_results=n_results, where=where)
+    return {
+        "query": query,
+        "notes": [
+            {**meta, "note_text": text, "distance": round(dist, 3)}
+            for text, meta, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])
+        ],
+        "disclosure": "Claim notes are LLM-synthesized from real synthetic claim codes (ADR-011), not real notes.",
+    }
 
 
 def build_rag_prompt(query: str, chunks: list[dict]) -> str:

@@ -76,6 +76,8 @@ def test_agent_recovers_from_a_failing_tool_call(monkeypatch):
 
     assert result["answer"].startswith("There are N beneficiaries")
     assert [step["is_error"] for step in result["trace"]] == [True, False]
+    assert result["usage"]["llm_calls"] == 3
+    assert "latency_s" in result and "model" in result
     first_tool_result = fake.calls[1]["messages"][2]["content"][0]
     assert first_tool_result["is_error"] is True
     assert "nope" in json.loads(first_tool_result["content"])["error"]

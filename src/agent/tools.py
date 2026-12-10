@@ -21,7 +21,10 @@ import duckdb
 
 from src.agent.guardrails import run_query_with_timeout, validate_sql
 from src.model.predict import get_feature_importance, predict_risk
+import re
+
 from src.rag.retrieve import answer as rag_answer
+from src.rag.retrieve import search_claim_notes
 
 from src.config import DB_PATH
 
@@ -67,11 +70,51 @@ def search_reference_docs(query: str) -> dict:
     return rag_answer(query)
 
 
+_CODE_LIKE_RE = re.compile(r"^[A-Za-z0-9.]{3,7}$")
+MAX_CODE_MATCHES = 10
+
+
+def lookup_code(query: str) -> dict:
+    """Decode an ICD-9-CM diagnosis/procedure or HCPCS code, or find codes
+    whose description mentions a keyword (ADR-046). Parameterized and on a
+    locked-down connection, like every other tool."""
+    query = (query or "").strip()
+    if not query or len(query) > 100:
+        raise ValueError("query must be a code or a keyword of 1-100 characters.")
+    con = duckdb.connect(str(DB_PATH), read_only=True, config={"enable_external_access": False})
+    try:
+        tables = [
+            ("icd9_diagnosis", "ICD-9-CM diagnosis", "description"),
+            ("icd9_procedure", "ICD-9-CM procedure", "description"),
+            ("hcpcs", "HCPCS Level II", "long_description"),
+        ]
+        matches = []
+        if _CODE_LIKE_RE.match(query) and any(ch.isdigit() for ch in query):
+            code = query.replace(".", "").upper()
+            for table, system, desc_col in tables:
+                for c, d in con.execute(f"SELECT code, {desc_col} FROM {table} WHERE code = ?", [code]).fetchall():
+                    matches.append({"code_system": system, "code": c, "description": d})
+            mode = "exact_code"
+        else:
+            for table, system, desc_col in tables:
+                rows = con.execute(
+                    f"SELECT code, {desc_col} FROM {table} WHERE {desc_col} ILIKE ? ORDER BY code LIMIT ?",
+                    [f"%{query}%", MAX_CODE_MATCHES],
+                ).fetchall()
+                matches += [{"code_system": system, "code": c, "description": d} for c, d in rows]
+            mode = "description_keyword"
+    finally:
+        con.close()
+    return {"query": query, "mode": mode, "matches": matches[: MAX_CODE_MATCHES * 3]}
+
+
 TOOL_DISPATCH = {
     "query_claims_db": lambda args: query_claims_db(args["sql"]),
     "search_reference_docs": lambda args: search_reference_docs(args["query"]),
     "predict_risk": lambda args: predict_risk(args["desynpuf_id"]),
     "get_feature_importance": lambda args: get_feature_importance(args["desynpuf_id"]),
+    "lookup_code": lambda args: lookup_code(args["query"]),
+    "search_claim_notes": lambda args: search_claim_notes(args["query"], args.get("desynpuf_id")),
 }
 
 
@@ -138,6 +181,38 @@ def build_tool_schemas() -> list[dict]:
                 "type": "object",
                 "properties": {"desynpuf_id": {"type": "string", "description": "The beneficiary's DESYNPUF_ID."}},
                 "required": ["desynpuf_id"],
+            },
+        },
+        {
+            "name": "lookup_code",
+            "description": (
+                "Decode a medical code into plain English, or find codes by keyword. Covers ICD-9-CM "
+                "diagnosis codes (e.g. 4280 or 428.0), ICD-9-CM procedure codes and HCPCS Level II "
+                "codes. Use it to explain codes that appear in query_claims_db results, or to find "
+                "which codes to filter on (e.g. 'heart failure'). Not for beneficiary data or policy."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "A code, or a keyword to search descriptions for."}},
+                "required": ["query"],
+            },
+        },
+        {
+            "name": "search_claim_notes",
+            "description": (
+                "Semantic search over free-text claim notes written by adjusters, clinical reviewers "
+                "and case managers (a small synthetic pilot set of 30 notes). Use for questions about "
+                "what the notes say, e.g. documented follow-up needs or reviewer comments, optionally "
+                "for one beneficiary. Not for structured facts like counts, dates or amounts (use "
+                "query_claims_db) and not for policy (use search_reference_docs)."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "What to look for in the notes."},
+                    "desynpuf_id": {"type": "string", "description": "Optional: only this beneficiary's notes."},
+                },
+                "required": ["query"],
             },
         },
     ]
