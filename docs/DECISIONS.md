@@ -1789,6 +1789,29 @@ bash 3.2. The first real deploy needs Kevin's Google Cloud project and
 login, so that step is his; its URL and cold-start time get recorded here
 once it's live.
 
+**First real deploy (10 Dec 2026):** live at
+https://claims-copilot-284036462997.us-west1.run.app, revision
+`claims-copilot-00001-zf7`, image tag `bb24515` (no `-dirty`, so it is
+exactly the merged PR #1 commit). Cloud Build took 5 min 24 s. The health
+check returned 200 in 0.91 s and then 0.11 s, but the first number is
+*not* a real cold start: the instance was still warm right after the
+deploy. A true cold start has to be measured after the service has
+scaled to zero (about 15 idle minutes), which is a to-do for the
+monitoring work. Service config confirmed as 1 CPU, 2 GiB, max 2
+instances, session affinity, startup CPU boost, no API key or secret.
+
+**What went wrong on the way, and the lesson:** the first run failed at
+the Cloud Build upload with `PERMISSION_DENIED ... Grant the caller the
+roles/serviceusage.serviceUsageConsumer role`, even though the account
+was project Owner. The script had enabled the Cloud Build API seconds
+earlier, and **newly enabled Google Cloud APIs take a few minutes to
+become usable**. Re-running unchanged worked. No permissions were
+changed. Worth remembering: a permission error on a brand-new project,
+right after enabling an API, is often propagation delay. Check what
+role you actually have before granting more, because granting
+permissions to "make the error go away" is how projects end up
+over-privileged.
+
 **How to deploy (one time setup, then one command):**
 ```bash
 brew install --cask google-cloud-sdk     # the gcloud CLI
