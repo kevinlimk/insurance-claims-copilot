@@ -1,0 +1,298 @@
+{
+  "summary": {
+    "model": "claude-sonnet-5-5",
+    "n_notes": 30,
+    "n_judge_failures": 0,
+    "grounded": 1,
+    "grounded_rate": 0.03333333333333333,
+    "ungrounded_claim_ids": [
+      "542252281040992",
+      "196401177012132",
+      "542312281614409",
+      "542832281005287",
+      "196471176963283",
+      "196251176999762",
+      "196341176997829",
+      "196891177007823",
+      "542712281432551",
+      "196661176989578",
+      "542912281555683",
+      "542462281091872",
+      "542462280867214",
+      "542822281144068",
+      "542102280920155",
+      "196281177012929",
+      "196271177013069",
+      "542012281233885",
+      "196181176990914",
+      "542482281485095",
+      "542752280917158",
+      "196391176980602",
+      "542812281488454",
+      "196031176974191",
+      "196051176960848",
+      "542652281364624",
+      "196881176964295",
+      "196401177009503",
+      "542872281510932"
+    ],
+    "agreement_with_hand_labels": "1/8",
+    "total_input_tokens": 26250,
+    "total_output_tokens": 4432,
+    "median_latency_s": 2.005
+  },
+  "judgments": [
+    {
+      "claim_id": "542252281040992",
+      "grounded": false,
+      "unsupported_claims": [
+        "The claim includes a guiding catheter 'placement' \u2013 the grounding only lists a HCPCS code description for a guiding catheter, not a placement procedure (procedure_desc is empty)",
+        "Total charge $80.00 \u2013 grounding gives payment_amt of 80.0, which is a payment amount, not a total charge",
+        "Characterization as a 'low-acuity office-based encounter' \u2013 setting and acuity are not stated in the grounding (only 'outpatient')",
+        "'No complications are noted on this claim' \u2013 the grounding contains no information about complications"
+      ]
+    },
+    {
+      "claim_id": "196171177013877",
+      "grounded": true,
+      "unsupported_claims": []
+    },
+    {
+      "claim_id": "196401177012132",
+      "grounded": false,
+      "unsupported_claims": [
+        "Recommendation to follow-up to confirm care coordination needs post-discharge (not in grounding fields)",
+        "Characterization of the stay as 'multi-system' in nature"
+      ]
+    },
+    {
+      "claim_id": "542312281614409",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $60.00 \u2014 the grounding field gives payment_amt (60.0), which is a payment amount, not a total charge"
+      ]
+    },
+    {
+      "claim_id": "542832281005287",
+      "grounded": false,
+      "unsupported_claims": [
+        "\"Total charge $80.00\" - the grounding field is payment_amt (a payment amount), not a total charge/billed amount",
+        "\"administration of low osmolar contrast material\" - the HCPCS description refers to the contrast material itself (per ml), not its administration",
+        "\"imaging-related services\" - the codes 71260 and 74160 are listed as unknown, so characterizing them as imaging is not supported"
+      ]
+    },
+    {
+      "claim_id": "196471176963283",
+      "grounded": false,
+      "unsupported_claims": [
+        "Recommendation for coordination outreach given the thrombotic event is not stated in the grounding fields",
+        "The stay is described as 5 days, but the dates (7/2 to 7/7) span 5 nights/6 calendar days, so the 5-day duration is a computed figure not stated in the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "196251176999762",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterization of the fractures as fall-related (the grounding fields do not state a fall or cause of injury)",
+        "Total charge $7,000.00 (the grounding field is payment_amt, not a charge)",
+        "Recommendation for care coordination (not a fact in the grounding fields)"
+      ]
+    },
+    {
+      "claim_id": "196341176997829",
+      "grounded": false,
+      "unsupported_claims": [
+        "\"acute exacerbation\" \u2013 the diagnosis is \"obstructive chronic bronchitis with acute bronchitis\", not an acute exacerbation",
+        "Claim that the chronic conditions are \"consistent with the respiratory diagnoses on this admission\" \u2013 an inference not stated in the grounding fields (and CHF, CKD, diabetes, and ischemic heart disease are not respiratory)"
+      ]
+    },
+    {
+      "claim_id": "196891177007823",
+      "grounded": false,
+      "unsupported_claims": [
+        "septicemia 'progressing' to sepsis and septic shock (implies a progression sequence not stated in the diagnoses)",
+        "recommendation for urgent care coordination follow-up",
+        "characterization of the chronic condition profile as reflecting 'significant baseline risk'",
+        "characterization of the admission as severe",
+        "claim that the catheter was inserted 'during the stay' (timing not specified, though plausible)"
+      ]
+    },
+    {
+      "claim_id": "542712281432551",
+      "grounded": false,
+      "unsupported_claims": [
+        "Describes the amount as a \"Total charge\" of $40.00, but the grounding field gives payment_amt (a payment amount), not a billed charge",
+        "Describes the visit as being for \"an unspecified genitourinary condition\" when the diagnosis is a screening for other and unspecified genitourinary conditions; this implies a condition exists rather than just a screening"
+      ]
+    },
+    {
+      "claim_id": "196661176989578",
+      "grounded": false,
+      "unsupported_claims": [
+        "The chronic condition list is described as \"consistent with the respiratory and cardiac findings on this claim\", an interpretive clinical judgment not stated in the grounding fields, which contain no findings.",
+        "The note calls the stay \"4-day\", but 1/27 to 1/31 is 4 days only by subtraction; this is minor and arguably derivable, so it is not counted as unsupported."
+      ]
+    },
+    {
+      "claim_id": "542912281555683",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $500.00 described as a 'charge' (grounding gives payment_amt, i.e., payment amount, not billed charge)",
+        "Characterization of the encounter as 'relatively low-severity' is not supported by the grounding fields",
+        "Recommendation for care coordination follow-up is not supported by the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "542462281091872",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $200.00 characterized as a 'charge' (grounding gives payment_amt, not charge amount)",
+        "The foot ulcer and varicose veins with ulceration described as 'complications' of the diabetes (causal relationship not stated)",
+        "Recommendation that the foot ulcer findings warrant wound care follow-up",
+        "Claim of a 'vascular history' (not stated; only ischemic heart disease is listed as a chronic condition and varicose veins as a diagnosis)"
+      ]
+    },
+    {
+      "claim_id": "542462280867214",
+      "grounded": false,
+      "unsupported_claims": [
+        "\"Total charge $100.00\" - the grounding field is payment_amt (payment amount), not a charge amount",
+        "\"one additional coded service\" - the grounding data lists one HCPCS code (unknown code 77057) and no procedures; the term 'additional' is not supported"
+      ]
+    },
+    {
+      "claim_id": "542822281144068",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterization of the three HCPCS codes as laboratory/diagnostic services (the codes are listed as unknown)",
+        "\"Total charge $60.00\" - the field is payment_amt, not a charge amount",
+        "\"no complications are noted on this claim\" - not stated in the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "542102280920155",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterizes the three HCPCS codes as \"therapy-related services\" (the codes are listed only as unknown codes 97110, 97112, 97110)",
+        "Describes the charge as \"Total charge $300.00\" (grounding gives payment_amt, not a charge amount)",
+        "Claims the gait-related rehabilitation need follows \"a prior neurological event\" (stroke/TIA is only listed as a chronic condition; no causal link or timing is stated)",
+        "States the chronic conditions are \"consistent with a gait-related rehabilitation need\" (an inferred clinical link not in the data)"
+      ]
+    },
+    {
+      "claim_id": "196281177012929",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterization of the lead insertion as a 'pacemaker' procedure \u2014 the grounding fields only state initial insertion of transvenous leads into atrium and ventricle, not a pacemaker"
+      ]
+    },
+    {
+      "claim_id": "196271177013069",
+      "grounded": false,
+      "unsupported_claims": [
+        "\"Total charge $3,000.00\" \u2014 the grounding field is payment_amt (payment amount), not a total charge",
+        "\"suggests coordination with existing care management may be warranted\" \u2014 this recommendation/inference is not stated in the grounding fields",
+        "\"Bladder disorder\" described as \"unspecified\" \u2014 the diagnosis is \"Other specified disorders of bladder\", not unspecified"
+      ]
+    },
+    {
+      "claim_id": "542012281233885",
+      "grounded": false,
+      "unsupported_claims": [
+        "The three HCPCS codes are described as \"laboratory services\"; the grounding fields list them only as unknown codes (93880, 80051, 80053) with no service type given",
+        "\"Total charge $60.00\" mislabels payment_amt as a charge; the field gives a payment amount, not a charge",
+        "\"Chronic condition file\" framing is minor, but the note omits that the benign prostatic hypertrophy diagnosis conflicts with a female patient (not an unsupported claim)"
+      ]
+    },
+    {
+      "claim_id": "196181176990914",
+      "grounded": false,
+      "unsupported_claims": [
+        "'acute exacerbation' - the diagnosis is 'obstructive chronic bronchitis with acute bronchitis', not an acute exacerbation",
+        "'3-day inpatient stay' - dates span 12/7 to 12/10 (3 days elapsed), which is arguably fine, but the length of stay is not stated in the grounding fields",
+        "The claim that the chronic condition profile is 'consistent with the anticoagulant use and respiratory findings' is an unsupported inference; no respiratory findings or link to anticoagulant use are given in the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "542482281485095",
+      "grounded": false,
+      "unsupported_claims": [
+        "The codes 81001 and 80048 are described as lab services, but the grounding fields list them only as unknown codes",
+        "The $10.00 figure is called a 'total charge', but the grounding field is payment_amt, which is a payment amount and not a charge",
+        "The recommendation for routine follow-up is not supported by the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "542752280917158",
+      "grounded": false,
+      "unsupported_claims": [
+        "The two HCPCS services are described as \"imaging\" services, but the grounding fields list them only as '[unknown code 72100]' and '[unknown code 73500]' with no indication of type.",
+        "The $60.00 is called the \"total charge\", but the grounding field is payment_amt (a payment amount), not a billed charge."
+      ]
+    },
+    {
+      "claim_id": "196391176980602",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $4,000.00 (grounding gives payment_amt of $4,000.00, not a charge)",
+        "Chronic condition profile is \"consistent with a high-risk pneumonia admission\" (clinical judgment not in grounding fields)"
+      ]
+    },
+    {
+      "claim_id": "542812281488454",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $2,500.00 \u2013 the grounding gives payment_amt (a payment amount), not a total charge",
+        "Recommendation to follow up on the reflux diagnosis given tobacco use history \u2013 not supported by grounding fields; it is an invented clinical recommendation"
+      ]
+    },
+    {
+      "claim_id": "196031176974191",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterization of the chronic condition profile as \"consistent with a complex surgical candidate\"",
+        "Recommendation for \"standard post-arthroplasty follow-up\""
+      ]
+    },
+    {
+      "claim_id": "196051176960848",
+      "grounded": false,
+      "unsupported_claims": [
+        "The chronic condition file is described as \"consistent with a vulnerable-age UTI admission,\" an interpretive clinical judgment not stated in the grounding fields."
+      ]
+    },
+    {
+      "claim_id": "542652281364624",
+      "grounded": false,
+      "unsupported_claims": [
+        "Describes the $80.00 as a \"total charge\"; the grounding field is payment_amt (a payment amount), not a billed charge.",
+        "Recommends \"coordination follow-up given the myelopathy finding\"; no follow-up recommendation or care-coordination need appears in the grounding fields."
+      ]
+    },
+    {
+      "claim_id": "196881176964295",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $15,000.00 \u2014 the grounding field gives payment_amt (payment amount), not a total charge",
+        "Chronic condition profile is \"consistent with an extended rehabilitation admission\" \u2014 this is an inference not stated in the grounding fields"
+      ]
+    },
+    {
+      "claim_id": "196401177009503",
+      "grounded": false,
+      "unsupported_claims": [
+        "Characterization of the admission as \"high-acuity, high-complexity\" is an inference not stated in the grounding fields",
+        "Claim that the tracheostomy revision was performed \"during the admission\" is not explicitly stated, though a procedure is listed on the claim"
+      ]
+    },
+    {
+      "claim_id": "542872281510932",
+      "grounded": false,
+      "unsupported_claims": [
+        "Total charge $600.00 \u2014 grounding gives payment_amt (payment amount), not a charge",
+        "Recommendation for follow-up is not in the grounding fields",
+        "Claim about the rarity and severity typically associated with the diagnosis is not in the grounding fields"
+      ]
+    }
+  ]
+}
