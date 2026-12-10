@@ -18,11 +18,10 @@ without one.
 from __future__ import annotations
 
 import json
-import os
 import time
 
 from src.agent.tools import TOOL_DISPATCH, build_tool_schemas
-from src.config import CLAUDE_MODEL
+from src.config import CLAUDE_MODEL, get_api_key, make_client
 
 SYSTEM_PROMPT = """You are an assistant for insurance underwriting and claims questions over a Medicare claims dataset (CMS DE-SynPUF, synthetic data).
 
@@ -59,9 +58,8 @@ def execute_tool(name: str, tool_input: dict) -> tuple[dict, bool]:
 def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None) -> dict:
     """Returns the answer, the full tool trace, and token usage/latency so
     every run can be costed and monitored (ADR-047)."""
-    import anthropic
 
-    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+    client = make_client(api_key)
     messages = [{"role": "user", "content": user_question}]
     tools = build_tool_schemas()
     trace = []
@@ -80,7 +78,7 @@ def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None
     for _ in range(max_turns):
         response = client.messages.create(
             model=CLAUDE_MODEL,
-            max_tokens=1024,
+            max_tokens=8000,  # thinking tokens count toward this cap (ADR-051)
             system=SYSTEM_PROMPT,
             tools=tools,
             messages=messages,
@@ -89,11 +87,18 @@ def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None
         response_usage = getattr(response, "usage", None)
         usage["input_tokens"] += getattr(response_usage, "input_tokens", 0) or 0
         usage["output_tokens"] += getattr(response_usage, "output_tokens", 0) or 0
+        stop_reason = getattr(response, "stop_reason", None)
+        usage.setdefault("stop_reasons", []).append(stop_reason)
         messages.append({"role": "assistant", "content": response.content})
 
         tool_uses = [b for b in response.content if b.type == "tool_use"]
         if not tool_uses:
-            return _result("".join(b.text for b in response.content if b.type == "text"))
+            answer = "".join(b.text for b in response.content if b.type == "text")
+            if stop_reason == "max_tokens":
+                answer += "\n\n[Answer cut off: the model hit its max_tokens limit.]"
+            elif stop_reason == "refusal":
+                answer = answer or "The model declined to answer this request."
+            return _result(answer)
 
         tool_results = []
         for block in tool_uses:
@@ -123,8 +128,8 @@ if __name__ == "__main__":
         "this beneficiary's claim history match that risk profile?"
     )
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("No ANTHROPIC_API_KEY set - run_agent() cannot run the live orchestration loop.")
+    if not get_api_key():
+        print("No API key set (ANTHROPIC_API_KEY or COPILOT_ANTHROPIC_API_KEY) - run_agent() cannot run the live orchestration loop.")
         print("See docs/DECISIONS.md for how Phase 9 was validated without one.")
         print(f"\nQuestion that would have been asked: {question}")
         sys.exit(0)

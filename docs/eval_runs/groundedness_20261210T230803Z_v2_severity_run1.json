@@ -1,0 +1,691 @@
+{
+  "summary": {
+    "model": "claude-sonnet-5-5",
+    "judge_prompt_version": "v2-severity",
+    "n_notes": 30,
+    "strict_grounded_rate": 0.0,
+    "no_fabrication_rate": 0.6333333333333333,
+    "unsupported_claims_by_category": {
+      "fabricated_fact": 13,
+      "unsupported_inference": 46,
+      "terminology": 52
+    },
+    "fabrication_claim_ids": [
+      "542252281040992",
+      "542832281005287",
+      "196341176997829",
+      "542462280867214",
+      "542822281144068",
+      "542102280920155",
+      "196281177012929",
+      "542012281233885",
+      "196181176990914",
+      "542482281485095",
+      "542752280917158"
+    ],
+    "n_judge_failures": 0,
+    "grounded": 0,
+    "ungrounded_claim_ids": [
+      "542252281040992",
+      "196171177013877",
+      "196401177012132",
+      "542312281614409",
+      "542832281005287",
+      "196471176963283",
+      "196251176999762",
+      "196341176997829",
+      "196891177007823",
+      "542712281432551",
+      "196661176989578",
+      "542912281555683",
+      "542462281091872",
+      "542462280867214",
+      "542822281144068",
+      "542102280920155",
+      "196281177012929",
+      "196271177013069",
+      "542012281233885",
+      "196181176990914",
+      "542482281485095",
+      "542752280917158",
+      "196391176980602",
+      "542812281488454",
+      "196031176974191",
+      "196051176960848",
+      "542652281364624",
+      "196881176964295",
+      "196401177009503",
+      "542872281510932"
+    ],
+    "agreement_with_hand_labels": "1/8",
+    "total_input_tokens": 37290,
+    "total_output_tokens": 4244,
+    "median_latency_s": 1.885
+  },
+  "judgments": [
+    {
+      "claim_id": "542252281040992",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "the claim includes a guiding catheter placement",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $80.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "consistent with a low-acuity office-based encounter",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "no complications are noted on this claim",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196171177013877",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "with an associated pulmonary collapse",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "4-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim amount $5,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "consistent with the diagnoses on this claim",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "A transfusion of packed cells was administered during the admission",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196401177012132",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "9-day inpatient admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "with coexisting atrial flutter and hypertensive chronic kidney disease (stage unspecified)",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "A packed cell transfusion was administered during the stay",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Total claim $10,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "No chronic conditions are on file for this beneficiary prior to this admission",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "recommend follow-up to confirm care coordination needs post-discharge given the multi-system nature of this stay",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542312281614409",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $60.00",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "542832281005287",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "with imaging-related services",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $80.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "including administration of low osmolar contrast material",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "consistent with a complex overall clinical picture",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "extensive chronic condition profile",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196471176963283",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "5-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "with an associated pleural effusion",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Total claim $5,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend coordination outreach given the thrombotic event",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file lists CHF, depression, and ischemic heart disease",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196251176999762",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "21-day inpatient admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total charge $7,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend care coordination given the combination of fall-related fracture and cognitive impairment",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "fall-related fracture",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "persistent mental disorder secondary to another condition",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196341176997829",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "obstructive chronic bronchitis with acute exacerbation",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "2-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $7,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "consistent with the respiratory diagnoses on this admission",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196891177007823",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "septicemia progressing to sepsis and septic shock",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "an intercostal catheter was inserted for drainage during the stay",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "1-day inpatient admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $10,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "chronic condition profile reflects significant baseline risk",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "recommend urgent care coordination follow-up given the severity of this admission",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542712281432551",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $40.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "for an unspecified genitourinary condition",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196661176989578",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "4-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $10,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "A CT scan of the thorax was performed during the admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file is consistent with the respiratory and cardiac findings on this claim",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542912281555683",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $500.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend care coordination follow-up given the number of comorbidities on file",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "this specific claim reflects a single relatively low-severity encounter",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542462281091872",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $200.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "foot ulcer and varicose veins with ulceration described as 'complicated by' the diabetes",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "the foot ulcer findings warrant wound care follow-up given the diabetic and vascular history",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542462280867214",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $100.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "with one additional coded service",
+          "category": "fabricated_fact"
+        }
+      ]
+    },
+    {
+      "claim_id": "542822281144068",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "three coded laboratory/diagnostic services",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $60.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "no complications are noted on this claim",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542102280920155",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "three coded therapy-related services appear across this period",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $300.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "consistent with a gait-related rehabilitation need following a prior neurological event",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196281177012929",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "4-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Initial transvenous pacemaker lead insertion ... was performed (describing it as a pacemaker lead insertion)",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "with coexisting acquired hypothyroidism and coronary atherosclerosis",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Beneficiary's chronic condition profile ... is consistent with significant underlying cardiac disease",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Total claim $11,000.00",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196271177013069",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $3,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "2-day inpatient admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "suggests coordination with existing care management may be warranted given the number of comorbidities",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542012281233885",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "three additional coded laboratory services",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $60.00",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196181176990914",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "obstructive chronic bronchitis with acute exacerbation",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "3-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $4,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's extensive chronic condition profile is consistent with the anticoagulant use and respiratory findings noted here",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542482281485095",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "two additional coded lab services",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $10.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend routine follow-up given the urinary diversion status noted here",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "urinary diversion status",
+          "category": "fabricated_fact"
+        }
+      ]
+    },
+    {
+      "claim_id": "542752280917158",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "with two additional coded imaging services",
+          "category": "fabricated_fact"
+        },
+        {
+          "claim": "Total charge $60.00",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196391176980602",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "5-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total charge $4,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's extensive chronic condition profile ... is consistent with a high-risk pneumonia admission",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "coexisting coronary atherosclerosis ... and unspecified anemia",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542812281488454",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "recommend follow-up on the reflux diagnosis given the tobacco use history noted",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Total charge $2,500.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file includes ...",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196031176974191",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "3-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "late effects of prior cerebrovascular disease",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Total claim $12,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "chronic condition profile is consistent with a complex surgical candidate",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "recommend standard post-arthroplasty follow-up",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196051176960848",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "2-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $3,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file is consistent with a vulnerable-age UTI admission",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542652281364624",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $80.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend coordination follow-up given the myelopathy finding",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "Beneficiary's chronic condition file is extensive",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "196881176964295",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "8-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total charge $15,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's chronic condition profile is consistent with an extended rehabilitation admission",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "a personality change secondary to another condition",
+          "category": "terminology"
+        }
+      ]
+    },
+    {
+      "claim_id": "196401177009503",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "6-day inpatient stay",
+          "category": "terminology"
+        },
+        {
+          "claim": "a tracheostomy revision was performed during the admission",
+          "category": "terminology"
+        },
+        {
+          "claim": "Total claim $14,000.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "Beneficiary's chronic condition profile is consistent with a high-acuity, high-complexity admission",
+          "category": "unsupported_inference"
+        },
+        {
+          "claim": "cachexia described as 'coexisting' with the pulmonary embolism",
+          "category": "unsupported_inference"
+        }
+      ]
+    },
+    {
+      "claim_id": "542872281510932",
+      "grounded": false,
+      "unsupported_claims": [
+        {
+          "claim": "Total charge $600.00",
+          "category": "terminology"
+        },
+        {
+          "claim": "recommend follow-up given the rarity and severity typically associated with this diagnosis",
+          "category": "unsupported_inference"
+        }
+      ]
+    }
+  ]
+}

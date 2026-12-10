@@ -304,7 +304,7 @@ def render_reference_docs(result: dict) -> None:
     if result.get("generation_method") == "no_match_threshold_short_circuit":
         st.warning(result.get("answer", "No sufficiently relevant guideline passage found."))
     for c in result.get("chunks", []):
-        meta = c.get("metadata", {})
+        meta = c.get("metadata") or c  # agent tool returns flat doc_title/section (ADR-054)
         title = meta.get("doc_title", c.get("id", "Guideline"))
         section = meta.get("section", "")
         with st.container(border=True):
