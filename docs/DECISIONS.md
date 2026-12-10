@@ -1823,3 +1823,135 @@ and "monitoring" topics later in Part 2.
 - *"How did you choose 2 GiB?"* Measured peak memory for a session using
   every tool, then added headroom for concurrency. Size from
   measurements, not guesses.
+
+---
+
+## ADR-060: The demo draws each tool's output instead of showing the LLM's markdown
+
+**Phase:** Demo UX (Part 2) · **Property:** explainable, trustworthy, easy to read
+
+*(ADR-050 to 059 are reserved for the LLM-eval work running in parallel.)*
+
+**What was wrong:** A live run of the risk question (screenshot from the
+deployed app, December 2026) put everything into one long markdown answer:
+a SHAP table, cost figures, four policy tiers, caveats. It was hard to read,
+and it had three real bugs:
+1. **Dollar amounts turned into math.** Streamlit's markdown treats text
+   between two `$` signs as LaTeX, so "Total cost is $152,720: inpatient
+   $136,000" rendered as garbled italic math.
+2. **The answer was cut off mid-sentence** ("On the claims"). Fixed in the
+   LLM-eval work (ADR-05x): the model's thinking tokens count against
+   `max_tokens`, so the limit was raised and the stop reason recorded. The
+   UI now shows a warning when the last stop reason is `max_tokens`.
+3. **The answer said claim counts didn't reconcile with the model's inputs**
+   (9 inpatient claims and $136,000 in the model vs. 5 in 2008 and 3 in
+   2009 in SQL). Traced here: the features count claims with
+   `CLM_FROM_DT < 2010-01-01`, which includes 224 claims that start in late
+   2007 (admissions spanning the year boundary, filed in the 2008 data).
+   This beneficiary has one, for $57,000: 5 + 3 + 1 = 9 claims and
+   $41k + $38k + $57k = $136k. So the `_08_09` feature names are slightly
+   wrong rather than the data being inconsistent. **Not changed here**: it
+   changes the model's features, so it needs a retrain and a re-run of the
+   evals. The cost-history chart now shows the 2007 bar, which makes it
+   visible.
+
+**The concept: render structured data, don't make the LLM retell it.**
+Every tool already returns JSON. When the LLM turns that JSON into
+markdown, three things go wrong: it can paraphrase numbers wrongly, the
+formatting is at the mercy of a markdown renderer (the `$` bug), and a
+table of numbers is the hardest way for a person to read a comparison.
+So the UI now has two layers:
+- **Evidence panels**, drawn directly from each tool's output in the trace
+  (`app/components.py`). The numbers on screen are the tool's numbers, not
+  the model's retelling, so they can't drift.
+- **The LLM's answer**, beside the evidence, for synthesis and caveats.
+
+This is a common production pattern ("generative UI" or "structured
+outputs to components"): the model decides *what* to look up and writes
+the narrative; deterministic code renders the facts. It also makes the
+agent auditable at a glance, because a reviewer can check the answer
+against the evidence next to it.
+
+**What each tool now looks like:**
+
+| Tool | Display | Why this form |
+|---|---|---|
+| `predict_risk` | Probability and "x times base rate" tiles, plus a bullet chart: the score as a marker on a track shaded by the population bands, with the base rate as a dashed line | A probability means little alone. 15.6% looks low until you see the base rate is 10% and the top-25% cutoff is 15.3% |
+| `get_feature_importance` | SHAP waterfall chart | See below |
+| `query_claims_db` | Metric tiles for a one-row result, a bar chart for a two-column result, always the table; dollar columns formatted; the SQL in an expander | Arbitrary SQL can return anything, so only safe, simple shapes get a chart |
+| `search_reference_docs` | One card per retrieved passage: document, section, distance; guideline tables rebuilt as tables | The vector store flattens tables to sentences for better embeddings (ADR-027). Right for retrieval, wrong for a reader, so the UI reverses it |
+| `lookup_code` | Table | |
+| `search_claim_notes` | One card per note, with claim and beneficiary | |
+| Run | Tiles for tool calls, LLM calls, tokens, latency; a trace table with status and per-tool latency; raw JSON one click away | The cost and latency numbers from ADR-047, made visible |
+
+**Why a SHAP waterfall, not a table or a bar chart.** SHAP values are
+*additive*: the model's average output (the *base value*) plus every
+feature's SHAP value equals this beneficiary's output exactly. A
+waterfall shows exactly that sum: start at the average beneficiary, each
+bar moves the score up (red) or down (blue), and the last bar lands on
+this beneficiary's score. A table of numbers hides the sum; a plain bar
+chart of contributions hides where you started and where you ended. To
+make the bars add up, `get_feature_importance` now also returns
+`model_output_log_odds` and `other_features_contribution` (the long tail
+outside the top 5 as one bar), and a test checks the sum against the
+model's raw output. The tools tab asks for the top 8 features; the agent
+still gets the top 5, to keep its context small.
+
+Two things the chart states plainly because they're easy to get wrong in
+an interview:
+- **The units are log-odds of the raw model score, not probability
+  points.** SHAP explains the XGBoost model's raw output; the 15.6% shown
+  above is that output passed through the isotonic calibration (ADR-041),
+  which isn't additive. So "inpatient claims lowered the risk by 0.9" is
+  in log-odds, and the bars are for comparing with each other.
+- **A negative bar for high inpatient use isn't necessarily a bug.** The
+  inpatient count and cost features are strongly correlated, and SHAP
+  splits credit between correlated features (ADR-035). The model may also
+  be learning regression to the mean (people with a very expensive year
+  are often cheaper the next). The chart shows *what* the model did, not
+  *why* it's right.
+
+**What it deliberately doesn't do:**
+- **Highlight the beneficiary's policy tier.** The guideline's tiers are
+  defined on *actual* trailing-12-month cost; the model gives a
+  *predicted probability*. Highlighting a tier from the probability would
+  make the same mistake the model's note warns about. The risk chart
+  shows the model's own population bands instead.
+- **Change the system prompt to make answers shorter.** The evals in
+  ADR-05x test the deployed prompt; changing it here would make those
+  results stale. The answer is easier to read now because the evidence
+  sits beside it, not because it says less.
+- **Add a plotting library.** Charts use Altair, which ships with
+  Streamlit, so no new dependency to pin (ADR-043) or ship in the image.
+
+**Smaller fixes:** results are kept in `st.session_state`, so an answer no
+longer disappears when you expand the trace or click another button
+(Streamlit reruns the whole script on every interaction); the claims cost
+history (inpatient, outpatient and Rx by year) is drawn for any
+beneficiary the agent scored, labelled as pulled by the app rather than
+the agent, using the same validated, parameterized query pattern as the
+tools (ADR-040).
+
+**Verified:** pytest (helpers: `$` escaping, table rebuilding, waterfall
+arithmetic, ID validation, SHAP sum vs. raw model output). The app was run
+against the real data with headless Chromium screenshots of both tabs in
+dark and light themes. The agent tab was checked with a recorded agent
+result built from real tool outputs, because this environment has no API
+key; a live agent run on the deployed app is the next check.
+
+**Interview angle:**
+- *"How do you explain a model's prediction to a non-technical user?"*
+  A SHAP waterfall: start from the average person, show what pushed this
+  person's score up or down, end at their score. Say what the units are,
+  and that SHAP explains the model, not the world.
+- *"How do you stop an LLM from misreporting numbers?"* Don't make it
+  report them. Render tool outputs directly and let the model narrate.
+  The facts come from deterministic code; the model's text can be checked
+  against them.
+- *"Why is your explanation in log-odds when you report a probability?"*
+  SHAP is additive on the raw margin; calibration is a monotonic but
+  non-linear map on top, so the contributions don't translate into
+  probability points. Rank and sign are what to read.
+- *"What did you find from looking at the output?"* Displaying it
+  carefully surfaced a real data issue (the 2007 claims in the "2008-09"
+  features). Good explainability UIs are also debugging tools.
