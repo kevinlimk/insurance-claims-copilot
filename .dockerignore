@@ -15,3 +15,5 @@ tests
 practice
 .claude
 *api_key*
+# Per-instance answer cache (ADR-074): never ship one machine's cached answers in an image
+data/processed/answer_cache.sqlite3*

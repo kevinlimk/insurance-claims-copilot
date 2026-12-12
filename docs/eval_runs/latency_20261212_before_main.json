@@ -1,0 +1,119 @@
+{
+  "question": "What's the risk score for beneficiary 35F495900193DFA9, what's driving it, and what does underwriting policy say we should do about that tier?",
+  "at": "2026-12-12T22:05:00+00:00",
+  "code": "origin/main 65adbec (before this change)",
+  "notes": "No streaming, so time to first words = total latency. Same container, same data, same day as the 'after' runs.",
+  "modes": {
+    "agent_loop_main": {
+      "summary": {
+        "runs": 5,
+        "latency_s": {
+          "p50": 14.9,
+          "min": 10.45,
+          "max": 16.93,
+          "mean": 14.28
+        },
+        "ttft_s": {
+          "p50": 14.9,
+          "min": 10.45,
+          "max": 16.93,
+          "mean": 14.28
+        },
+        "llm_calls": {
+          "p50": 3,
+          "min": 2,
+          "max": 4,
+          "mean": 3.2
+        },
+        "input_tokens": {
+          "p50": 18792,
+          "min": 10607,
+          "max": 25905,
+          "mean": 19508
+        },
+        "output_tokens": {
+          "p50": 1934,
+          "min": 1344,
+          "max": 2344,
+          "mean": 1866.4
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 16.23,
+          "ttft_s": 16.23,
+          "llm_calls": 4,
+          "input_tokens": 25905,
+          "output_tokens": 2053,
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 16.93,
+          "ttft_s": 16.93,
+          "llm_calls": 3,
+          "input_tokens": 18792,
+          "output_tokens": 2344,
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "search_reference_docs"
+          ]
+        },
+        {
+          "latency_s": 10.45,
+          "ttft_s": 10.45,
+          "llm_calls": 2,
+          "input_tokens": 10607,
+          "output_tokens": 1344,
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs"
+          ]
+        },
+        {
+          "latency_s": 12.89,
+          "ttft_s": 12.89,
+          "llm_calls": 3,
+          "input_tokens": 17377,
+          "output_tokens": 1657,
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 14.9,
+          "ttft_s": 14.9,
+          "llm_calls": 4,
+          "input_tokens": 24859,
+          "output_tokens": 1934,
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        }
+      ]
+    }
+  }
+}
