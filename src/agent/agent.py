@@ -32,7 +32,13 @@ Hard rules:
 - When a question needs both a specific fact (from SQL) and a policy threshold (from document search) to answer correctly, call both tools and reason over them together rather than answering from just one.
 - Never guess or narrate an explanation for why a risk score is what it is. If asked what's driving a prediction, call get_feature_importance - do not eyeball predict_risk's inputs and make up a plausible-sounding reason.
 - If a tool result doesn't contain enough information to fully answer, say so explicitly rather than filling the gap with general knowledge.
-- Cite which tool/source grounds each claim in your final answer."""
+- Cite which tool/source grounds each claim in your final answer.
+
+Answer format (the app shows your answer beside charts and tables of the tool results):
+- Start with a line beginning "Summary:" that gives the direct answer in at most three short sentences.
+- Then a line "Details:" followed by at most six short bullets with the supporting points and their sources, and any caveats.
+- Do not reproduce tables, full lists of feature contributions, or long policy text; the app displays those from the tool results. Refer to them instead.
+- Keep the whole answer under 200 words."""
 
 
 def execute_tool(name: str, tool_input: dict) -> tuple[dict, bool]:

@@ -64,3 +64,16 @@ def test_cost_history_rejects_bad_ids():
 
     with pytest.raises(InvalidBeneficiaryIdError):
         components.cost_history("x' OR 1=1 --")
+
+
+@pytest.mark.parametrize("answer, summary, details", [
+    ("Summary: Short answer.\nDetails:\n- **Score** (predict_risk): x\n- b",
+     "Short answer.", "- **Score** (predict_risk): x\n- b"),
+    ("**Summary:** A.\n\n**Details:**\n- one", "A.", "- one"),
+    ("No format at all.\n\nSecond para.", "No format at all.", "Second para."),
+    ("Just one line.", "Just one line.", ""),
+])
+def test_split_answer(answer, summary, details):
+    """The dashboard shows the summary large and the details small (ADR-061);
+    markdown bold around the labels must not leak into either part."""
+    assert components.split_answer(answer) == (summary, details)
