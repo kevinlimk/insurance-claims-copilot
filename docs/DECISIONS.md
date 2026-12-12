@@ -2369,6 +2369,16 @@ click-through detail.
   details small beneath it. `split_answer()` falls back to the first
   paragraph for answers that don't follow the format, and is unit-tested.
 
+- **Streaming (ADR-071) keeps the same shape.** While an answer is being
+  written, it streams into a fixed-height panel where the answer panel
+  will sit, with the route and tool progress beside it. When it finishes,
+  the page reruns once and shows the finished dashboard. So the page
+  never grows past one screen mid-answer and never jumps. The route,
+  time to first words and prompt-cache token counts sit in the "Answered
+  in" tile's tooltip. When nothing in a run can be charted (a
+  policy-only question), the guideline passages take the evidence panel
+  instead of leaving it empty.
+
 **Why change the prompt now (ADR-060 deliberately didn't).** A prompt
 change can change tool choice, so the tool-selection eval (ADR-047) was
 re-run on the new prompt before merging
@@ -2396,3 +2406,570 @@ tokens are generated one at a time and a long answer is slow to write.
 - *"You changed the prompt for a UI reason. How did you know it didn't
   break anything?"* Re-ran the tool-selection eval and compared it with
   the stored baseline before merging.
+# Part 3: Latency and cost (December 2026)
+
+*(ADR-061 to ADR-069 are reserved for the demo UI work running in parallel.)*
+
+**The starting point.** The demo question, *"What's the risk score for
+beneficiary 35F495900193DFA9, what's driving it, and what does underwriting
+policy say we should do about that tier?"*, took **21.3 s** in Kevin's
+browser, with 4 LLM calls, 6 tool calls and ~25k input tokens. Measured
+again in the cloud dev container on the code in `main` (5 runs, same data,
+same day as the "after" numbers below): **p50 14.9 s**, range 10.5 to 16.9 s,
+2 to 4 LLM calls. The gap between 21.3 s and 14.9 s is network distance and
+run-to-run variance (how many turns the agent decides to take), not a
+different code path.
+
+**Where the time went.** The first thing to do with any latency problem is
+to measure where the time goes *before* changing anything. The agent's
+trace records every tool's latency (ADR-047), and the answer was clear:
+
+| Part | Time | Share |
+|---|---|---|
+| All tool calls together (SQL, risk model, SHAP, retrieval) | ~0.3 s | ~2% |
+| LLM calls (3-4 sequential round trips, ~2k output tokens incl. thinking) | ~14 s | ~98% |
+
+So making the tools faster could never fix the answer time on its own. What
+had to change was **how many LLM calls run in sequence, how many tokens
+each one generates, and whether the user waits for all of it before seeing
+anything.** The six changes below (ADR-070 to ADR-075) were the plan Kevin
+approved; ADR-076 has the before/after numbers and ADR-077 explains how an
+LLM answer could get under 100 ms in an ideal setting, which this project
+does not reach.
+
+**A vocabulary that interviewers expect you to use:**
+- **TTFT (time to first token):** how long until the first word appears.
+  This is what the user *feels*.
+- **Total latency (end-to-end):** how long until the answer is complete.
+- **Prefill vs. decode:** an LLM call first reads the whole prompt
+  (prefill, fast and parallel, cost grows with input length) and then
+  writes the answer one token at a time (decode, sequential, cost grows
+  with output length). For our answers, decode dominates: ~550 tokens at
+  roughly 100-150 tokens/second is 4-5 seconds no matter what else you do.
+- **p50 / p95:** the median and the 95th-percentile run. Report both: users
+  remember the slow runs.
+
+---
+
+## ADR-070: Precompute every beneficiary's risk score and SHAP explanation in a nightly batch
+
+**What was done:** `python -m src.model.precompute` scores all 112,754
+beneficiaries and computes their full SHAP explanations in one batch job
+(276 s in the dev container), and writes them to
+`data/processed/risk_cache.parquet`. `predict_risk` and
+`get_feature_importance` now read that table first and only run the model
+live if the beneficiary is missing. Every output now says where it came
+from (`"served_from": "precomputed"` or `"live"`). The app also loads the
+table, the embedding model and the SDK once at server start (`warm_up()`),
+instead of on the first visitor's question.
+
+**The concept: batch (offline) vs. online inference.** The risk model's
+inputs are 2008-2009 claims. They don't change between requests, so running
+the model on every request recomputes the same answer again and again. This
+is the classic setup for **batch scoring**: compute predictions for
+everyone on a schedule (nightly, or whenever the model is retrained), store
+them in a fast **key-value store** keyed by the entity ID, and make serving
+a lookup. Many real systems work this way: credit-risk scores, churn
+scores and product recommendations are usually precomputed, and only
+features that change in real time force live inference. The store is
+often called the **online store** of a feature store.
+
+**The trap, and how it's closed: stale predictions.** A cache built from
+yesterday's model, served after today's retrain, silently reports wrong
+numbers. So the table is stamped with a **fingerprint** (a SHA-256 hash of
+the exact model and calibration files). At load time the app compares it
+with the files it is serving; if they differ, it logs a warning, ignores
+the table and scores live. Slow but right beats fast but wrong. A unit test
+covers this case.
+
+**Measured:**
+
+| Evidence panel (risk score + SHAP + 2 SQL summaries) | p50 | p95 |
+|---|---|---|
+| Live model (before) | 173 ms | 188 ms |
+| Precomputed (after) | **43 ms** | **47 ms** |
+
+The score and SHAP lookups themselves take about 0.01 ms; nearly all of the
+remaining 43 ms is the two SQL queries. Cached and live outputs were
+checked to be **identical** for the demo beneficiaries and in the test
+suite. First-request cold start also drops: the SHAP explainer used to be
+built on the first question (~0.2-0.7 s), and the embedding model took
+~2.5 s to load on the first retrieval; `warm_up()` pays both at startup.
+
+**Alternatives considered:**
+- **Cache scores lazily (compute on first request, then keep).** Simpler,
+  but the first person to ask about each beneficiary still waits, and you
+  need invalidation logic anyway. Batch gives predictable latency for
+  everyone.
+- **Redis / Bigtable / DynamoDB as the store.** The right choice once there
+  are several server instances or the table is too big for memory. Here the
+  table is ~20 MB and the app runs on at most two Cloud Run instances, so a
+  Parquet file loaded into a Python dict gives sub-millisecond reads with no
+  new infrastructure. The interface (`lookup(id) -> row or None`) is the
+  same, so swapping in Redis later is a small change.
+- **Store the score but compute SHAP live.** SHAP is the expensive part
+  (interventional mode with a 100-row background, ADR-035), so this would
+  keep most of the cost.
+
+**Interview angle:**
+- *"When would you precompute predictions instead of serving a model
+  online?"* When the inputs change slower than the requests arrive, and the
+  set of entities is known. Batch is cheaper and faster; online is needed
+  when the input only exists at request time (a new claim, a live
+  transaction).
+- *"What's the risk of serving precomputed predictions?"* Staleness: model
+  or data changed but the cache didn't. Stamp entries with a model version
+  or hash and refuse mismatches, and monitor the cache's age.
+- *"Your evidence panel loads in 43 ms. Where would you go next?"* The two
+  SQL queries: precompute the per-beneficiary claims summary in the same
+  batch job, or add an index on `DESYNPUF_ID`.
+
+---
+
+## ADR-071: Stream the answer so the first words appear in about a second
+
+**What was done:** The agent loop and the new fixed plans now call
+`client.messages.stream(...)` instead of `messages.create(...)` and pass
+each text chunk to the page as it arrives. `src/agent/copilot.py`
+`answer_stream()` yields events (`route`, `tool`, `text`, `discard_text`,
+`done`); `app/streaming.py` shows a status line (route, each tool's
+latency) and the growing answer, then hands the finished result to the
+normal page renderer. The page change is one call site in
+`app/streamlit_app.py`; everything else lives in a new file so it doesn't
+collide with the UI redesign.
+
+**The concept: perceived latency.** Total latency barely changes with
+streaming: the model writes the same tokens at the same speed. What
+changes is **when the user can start reading**. A 5-second answer that
+starts appearing after 1.2 s feels much faster than one that appears all at
+once after 5 s, because people read at roughly 4-5 words per second, which
+is slower than the model writes. This is why every chat product streams.
+
+**A detail that matters with tool use:** a model sometimes writes a short
+sentence ("Let me check the claims...") and *then* asks for a tool. That
+sentence is not the answer, so the stream sends a `discard_text` event and
+the page clears it when a tool call follows. (On Claude Sonnet 5.5 most
+between-tool text arrives as hidden thinking blocks instead, so this is
+rare, but the code must handle it.)
+
+**Measured (demo question, new path, 5 runs):** first words after **1.28 s
+(p50)**, full answer at **4.88 s**. Before: first words = full answer =
+14.9 s (nothing was shown until the end).
+
+**Alternatives considered:**
+- **Keep the spinner, make the call faster.** Worth doing too (ADR-072),
+  but it can't get below the decode time, and streaming is nearly free.
+- **Stream thinking summaries as a "reasoning" feed.** Possible
+  (`display: "summarized"`), but it shows a lot of text the user didn't ask
+  for, the opposite of what the dashboard redesign is aiming for.
+
+**Interview angle:**
+- *"How do you make an LLM feature feel fast?"* Stream, and show progress
+  for anything that can't stream (here: which route was chosen and each
+  tool finishing). Measure TTFT separately from total latency.
+- *"What breaks when you stream?"* Anything that needs the whole answer:
+  output guardrails, JSON parsing, caching. Here the full result still
+  arrives at the end (`done` event) for caching and the evidence panels;
+  a production system would also run output checks on chunks or hold back
+  the last part until a check passes.
+
+---
+
+## ADR-072: Common questions follow a fixed plan: parallel tools, then one LLM call
+
+**What was done:** For a question about one beneficiary's risk, drivers and
+policy (`beneficiary_risk` route), `src/agent/fast_path.py` no longer asks
+the model which tools to use. It runs the five tool calls this question
+always needs, **in parallel** (risk score, SHAP, two guideline searches,
+two SQL summaries), then makes **one** streamed Sonnet call that writes
+the answer from all the results. Same tools, same grounding rules, same
+trace format, so the UI's evidence panels work unchanged. Policy-only
+questions get a similar plan with one retrieval and one Haiku call
+(ADR-075). Everything else still goes to the full agent.
+
+**The concept: agent vs. workflow.** An **agent** lets the model plan:
+call it, it asks for a tool, run it, send the result back, repeat. That's
+flexible but each round trip is a full LLM call in sequence (here 3-4 calls
+at 3-6 s each). A **workflow** is a plan written in code: when you already
+know which steps a question needs, the model doesn't have to discover them.
+The rule of thumb used across the industry: *use a workflow for the
+predictable 80% and an agent for the long tail.*
+
+**Why parallel:** the five tool calls don't depend on each other, so they
+run in a thread pool. They spend their time in DuckDB, XGBoost and ONNX,
+which release Python's GIL, so threads overlap for real. Five tools take
+about as long as the slowest one.
+
+**A quality problem found while building it, and the fix:** the first
+version searched the guidelines with the user's own wording. "What does
+policy say we should do about that tier?" embeds close to the paragraph
+*about the risk model*, not the table that *defines the tiers and their
+actions*, so the answer said "the tier definitions weren't retrieved." The
+agent got around this by searching a second time; a fixed plan has no
+second chance. So the plan always adds a **standing query** written to
+match the tier table. The answer then quoted the High and Very High tier
+rules correctly. Lesson: a fixed plan trades the agent's ability to recover
+for speed, so the plan itself has to be checked against real answers.
+
+**Measured (demo question):**
+
+| | LLM calls | Input tokens | Output tokens | Total latency (p50) |
+|---|---|---|---|---|
+| Agent loop on `main` | 3 (2-4) | 18,792 | 1,934 | 14.9 s |
+| Fixed plan | **1** | **3,956** | **550** | **4.88 s** |
+
+Output tokens fell most, because (a) there are no planning turns, each of
+which also thinks, and (b) the writer prompt asks for a "Summary / Details"
+answer under 200 words, matching the dashboard redesign, since the charts
+already show the numbers.
+
+**Alternatives considered:**
+- **Keep the agent, but let it call tools in parallel.** It already can,
+  and does for some calls, but it still needs at least two turns (ask for
+  tools, then answer), usually three or four.
+- **Fixed plans for every question type.** The long tail (aggregate SQL,
+  codes, notes, comparisons) is exactly where an agent earns its cost. Only
+  shapes that are common *and* predictable get a plan.
+- **A smaller, faster writer model for this route.** Tried as a lever in
+  ADR-075 for policy questions; for the risk question the answer has to
+  combine numbers, SHAP signs and policy thresholds correctly, which is
+  where the bigger model is worth its extra second.
+
+**Interview angle:**
+- *"Your agent is slow. What do you do?"* Count the sequential LLM calls
+  first. Every round trip costs a full model call. Turn predictable
+  sequences into code, run independent tools in parallel, and keep the
+  agent for the cases that need planning.
+- *"What do you lose?"* Recovery. The agent notices a bad search and tries
+  again; a fixed plan can't. You have to evaluate the plan's outputs, and
+  route anything unusual back to the agent.
+
+---
+
+## ADR-073: Prompt caching for the repeated part of every request
+
+**What was done:** Every request now marks its stable prefix as cacheable.
+In the agent loop that is two breakpoints: one on the system prompt (which
+also covers the tool definitions, because tools are rendered before the
+system prompt), and an automatic one on the latest message, so turn N+1 of
+the loop reads turns 1..N from cache. The tool definitions are now built
+once per process (`functools.cache`): they embed the database schema, which
+used to be re-queried on every question, and a byte-identical prefix is a
+requirement for cache hits.
+
+**The concept:** an LLM API charges for and processes every input token on
+every call. But most of our input was identical every time: the system
+prompt, six tool definitions with the full schema (~6k tokens), and, inside
+the agent loop, all the earlier turns. With prompt caching the provider
+keeps the processed prefix for a few minutes; a later request that starts
+with exactly the same bytes reads it from cache at **about 10% of the
+normal input price** and skips most of its prefill work. Two rules make it
+work: put stable content first and anything that varies (the question,
+tool results, timestamps) after the last breakpoint, and never change a
+byte of the prefix (a timestamp in a system prompt silently disables it).
+
+**Measured (agent loop, demo question, 5 runs):** uncached input tokens
+fell from ~19,000 to **~9** per question; ~15,000-32,000 tokens per
+question were read from cache instead. Cost per question for the agent loop
+fell from ~$0.057 to ~$0.025 (input went from ~$0.039 to ~$0.002; output,
+~$0.02, is unchanged). **Latency did not measurably improve** (p50 16.5 s
+vs. 14.9 s, within the run-to-run variance from the agent taking 3 vs. 5
+turns). That's an honest and expected result: these prompts are only 6-8k
+tokens, so prefill was never the slow part; decode was.
+
+**Where it doesn't apply:** the fixed-plan writer prompt (ADR-072) is too
+short to cache (below the 512-token minimum) and its tool results change
+with every beneficiary, so it shows 0 cache reads. That's fine: its whole
+input is ~4k tokens.
+
+**Alternatives considered:**
+- **Trim the tool definitions instead.** Worth doing too, but the schema is
+  what keeps the model from guessing column names (the SQL tool description in `tools.py` embeds it on purpose).
+- **1-hour cache lifetime** (`ttl: "1h"`): cache writes cost more (2x input
+  price instead of 1.25x). Worth it only with steady traffic every few
+  minutes; a demo with bursts of use is better served by the default 5
+  minutes.
+
+**Interview angle:**
+- *"How would you cut the cost of your LLM feature?"* First look at the
+  token profile: here 75% of the bill was input that was the same every
+  time. Prompt caching cut it by ~95% with no quality change. Then model
+  choice and output length.
+- *"Does caching make it faster?"* Somewhat, for long prompts, because it
+  skips prefill. For short prompts with long answers, decode dominates and
+  you won't see it. Measure, don't assume.
+
+---
+
+## ADR-074: Cache whole answers, keyed on everything that could change them
+
+**What was done:** `src/agent/answer_cache.py` stores each finished answer
+(text, tool trace, usage) in a small SQLite table. A repeat of the same
+question is served in **~1-2 ms** with no LLM call. The cache key is a
+SHA-256 hash of the **normalized question** (lowercased, whitespace
+collapsed, trailing punctuation dropped) **plus** both model IDs, a
+`PROMPT_VERSION` string and the risk model's fingerprint, so switching
+models, editing a prompt or retraining the model makes old entries
+unreachable automatically. Entries expire after 24 hours
+(`COPILOT_ANSWER_CACHE_TTL_S`). Errors, cut-off answers and "max turns"
+answers are never cached. The UI says when an answer came from cache.
+
+**The concept:** the cheapest, fastest LLM call is the one you don't make.
+Analysts re-ask questions, refresh pages and share links; a demo gets the
+same example question hundreds of times. Because the underlying data only
+changes when the pipeline is rebuilt, a cached answer is as correct as a
+fresh one, as long as the key captures everything the answer depends on.
+
+**Why exact match and not semantic caching:** a semantic cache embeds the
+question and serves a stored answer for any *similar* question. It gets
+more hits, but "risk for 35F495900193DFA9" and "risk for 35F495900193DFA8"
+are almost identical as embeddings and must never share an answer. In a
+domain where one character changes the person, a false hit is a privacy and
+correctness incident, not a small quality dip. If semantic caching were
+added, the safe design is: extract the entities (beneficiary IDs, codes,
+years) and make them part of an exact key, use similarity only for the
+remaining wording, and set the threshold with an eval set of
+near-duplicate pairs.
+
+**Alternatives considered:**
+- **Redis / Memorystore.** The right production choice: Cloud Run runs up
+  to two instances and each has its own disk, so each keeps its own SQLite
+  cache today. Same get/put/TTL interface, so the swap is small. SQLite
+  avoids adding infrastructure for a demo.
+- **Cache at the HTTP/CDN layer.** Doesn't fit: answers come from a POST
+  with an API key, and the app is a Streamlit websocket session.
+
+**Interview angle:**
+- *"How do you invalidate an LLM response cache?"* Put versions in the key
+  (model, prompt, data/model fingerprint) so a change makes old entries
+  unreachable, plus a TTL as a safety net. Avoid manual flushes that
+  someone forgets.
+- *"What can go wrong?"* Serving a cached error, serving another user's
+  answer, serving a near-match that's subtly different. Each has a guard
+  here: don't cache failures, the data is synthetic and shared (a real
+  system would add the user's permissions to the key), exact match only.
+
+---
+
+## ADR-075: Route each question to the cheapest path that can answer it: rules first, then Haiku
+
+**What was done:** `src/agent/router.py` sends each question to one of
+three routes: `beneficiary_risk` (fixed plan, one Sonnet call),
+`policy_only` (one retrieval, one **Haiku** call) or `agent` (the full
+Sonnet tool loop). Routing is two-stage: plain rules (a regex for a
+16-character beneficiary ID plus keyword lists) decide the obvious cases in
+microseconds; only questions the rules aren't sure about go to a Haiku
+classifier with thinking off, `effort: low`, and **structured output** (a
+JSON schema with an enum of the three routes), so its answer is always a
+valid route. Anything odd (bad JSON, unknown route, a beneficiary route
+without exactly one ID) falls back to the full agent.
+
+**The concept: model cascades.** Not every question needs the biggest
+model. A cheap classifier picks the path; cheap models handle the easy
+work; the big model is kept for the hard work. Haiku 5.5 costs $0.10 / $0.50
+per million input/output tokens against Sonnet 5.5's $2 / $10, i.e. 20x
+less. The design rule that makes a router safe: **a wrong route must fail
+toward the more capable path.** Here every fast path is narrow, and the
+fallback is the general agent, which can answer anything the fast paths
+can.
+
+**Measured:**
+- Rules: ~0 ms, and they catch the demo question.
+- Haiku router: **0.7-1.4 s** per call (4 test calls, ~350 input / 16
+  output tokens, about $0.00004). That is a real latency cost, which is
+  why the rules go first: a router that adds a second to every question
+  would eat much of what the fixed plans save.
+- Policy question ("What does our underwriting guidance say about CHF
+  readmission risk?"): routed by Haiku, answered by Haiku from 3 passages:
+  first words at **2.25 s**, done at **3.49 s** (p50 of 3), ~$0.0003 per
+  answer.
+- Aggregate question ("How many beneficiaries had CHF in 2009?"): routed
+  by Haiku to the agent: **3.84 s** total.
+
+**Alternatives considered:**
+- **Haiku for everything.** Cheaper again, but the risk answer has to get
+  SHAP signs, thresholds and claim counts right together; that's where the
+  bigger model's accuracy is worth a second. This should be settled with
+  the groundedness/tool-selection evals (ADR-052/053) rather than by taste:
+  a natural next step is running them with Haiku as the writer.
+- **Embedding-similarity router** (compare the question to labeled
+  examples). Fast (~10 ms, no API call) and a good next step once there's
+  traffic to label; the rules + Haiku pair needed no training data.
+- **Let Sonnet route.** Accurate, but slower and 20x pricier than Haiku for
+  a three-way choice.
+
+**Interview angle:**
+- *"How do you decide which model to use?"* Per route, from evals: start
+  with the most capable model, then try cheaper ones on each route and keep
+  them where quality holds. Route by difficulty, and make misroutes fail
+  toward the capable path.
+- *"Doesn't a router add latency?"* Yes, a model-based router adds a full
+  call. Put deterministic rules first and only escalate the uncertain
+  cases; or run the router in parallel with work that's needed either way.
+
+---
+
+## ADR-076: Before and after, on the same question
+
+**How it was measured:** `python -m src.eval.latency_benchmark` (new) runs
+the demo question through each path and records total latency, time to
+first word, LLM calls and tokens. "Before" ran the `main` branch's code
+(commit 65adbec) from a separate git worktree on the same data, in the same
+container, on the same day. 5 runs per mode; raw numbers in
+`docs/eval_runs/latency_20261212_*.json`.
+
+| Demo question | First words (p50) | Full answer (p50) | LLM calls | Cost / question |
+|---|---|---|---|---|
+| Before: agent loop on `main` | 14.9 s | 14.9 s | 3 (2-4) | ~$0.057 |
+| Agent loop + prompt caching only | 16.5 s | 16.5 s | 3 (3-5) | ~$0.025 |
+| **After: rules route, fixed plan, streamed** | **1.28 s** | **4.88 s** | **1** | **~$0.013** |
+| **After, repeated question (answer cache)** | **0.001 s** | **0.001 s** | 0 | $0 |
+| Evidence panel only, no LLM (before → after) | 173 ms → **43 ms** | | 0 | $0 |
+
+**What the numbers say, plainly:**
+- The user now sees the answer start in ~1.3 s instead of ~15 s, and
+  the whole answer arrives ~3x sooner. The score and SHAP panel is under
+  100 ms, which was Kevin's target for the dashboard part.
+- **The 100 ms target is met only by the cache and the evidence panel, not
+  by a freshly written LLM answer.** One Sonnet call that writes ~550
+  tokens cannot finish in 100 ms; even its first token takes ~1 s
+  (network, queueing, prefill, the model's thinking). ADR-077 explains what
+  it would take.
+- Prompt caching cut the agent loop's cost by more than half but not its
+  latency, as explained in ADR-073.
+- The "cost / question" column uses list prices (Sonnet 5.5: $2 / $10 per
+  million input / output tokens, cache reads $0.10) and the median token
+  counts; the agent-loop-with-caching figure excludes the occasional cache
+  write (~$0.02 when the 5-minute cache has expired).
+- Kevin's 21.3 s came from a browser over the internet; the container
+  numbers are lower for both before and after, so compare the ratio, not
+  the absolute numbers.
+
+**Not yet checked:** the evals (groundedness, tool selection) were not
+re-run on the fixed-plan answers, so "same quality" rests on reading the
+answers, not on a score. Running them on each route is the next step, and
+the right gate before relying on the fast paths.
+
+**Interview angle:** *"How did you reduce latency?"* Measure first (98% of
+the time was LLM calls, not tools), then attack the biggest term: fewer
+sequential calls (workflow instead of agent), fewer output tokens (shorter
+answer format), stream for perceived latency, precompute what doesn't
+change, cache what repeats, route easy questions to a small model. Report
+p50 and the range, TTFT and total, and cost per question.
+
+---
+
+## ADR-077: How an LLM-written answer could get under 100 ms (ideal setting)
+
+This project doesn't do this, and with a hosted frontier model it can't.
+This section explains why, and what it would take, so the reasoning is
+ready for an interview.
+
+**Why 100 ms is hard: a budget.** For a hosted model, a request spends
+time on: network round trip (10-150 ms depending on distance), queueing at
+the provider, **prefill** (reading the prompt), thinking (if on), and
+**decode** at roughly 50-200 tokens/second for large models. Even a
+one-sentence answer of 30 tokens at 150 tokens/s is 200 ms of decode
+alone. So "an LLM answer in under 100 ms" means one of three things: the
+answer was **not generated at request time**, the model is **much smaller
+and faster** and close to the user, or only the **first part** of the
+answer has to arrive in 100 ms. In order of how often they're the right
+answer:
+
+**1. Precompute the answers (generate offline, serve a lookup).** The
+strongest option when the questions are predictable. For example, every
+night, use the Batch API (50% cheaper, results within 24 h) to write the
+standard risk summary for every beneficiary on a watch list, and store it
+next to the precomputed score (ADR-070). Serving is a key-value read:
+1-10 ms. *Tradeoffs:* it only covers questions you enumerate; it costs
+money for answers nobody reads (at ~$0.0065 per answer with the batch
+discount, all 112,754 beneficiaries would be ~$730 per run; only the top
+10% risk group would be ~$73); answers go stale when data changes, so they
+need the same fingerprinting as the score cache.
+
+**2. Cache, including semantic caching.** Exact-match caching (ADR-074)
+already serves repeats in ~1 ms. Semantic caching raises the hit rate by
+also serving *paraphrases* (~5-20 ms for an embedding plus a vector
+lookup). *Tradeoff:* false hits. In this domain, entities (IDs, codes,
+dates) must be part of an exact key and only the wording may be fuzzy (see
+ADR-074), and the similarity threshold needs its own eval.
+
+**3. Template the headline, let the LLM fill in the rest.** Most of the
+first sentence of a risk answer is deterministic: "15.6% predicted risk,
+1.6x the base rate, top 10-25% band; strongest drivers: outpatient cost
+and claims." Code can write that from the tool outputs in under a
+millisecond, and show it immediately, while the LLM streams the
+explanation and policy reasoning underneath. *Tradeoff:* less natural
+language, and two sources of text to keep consistent. This is how the
+"under 100 ms to first useful words" target could be met in this project
+today, at almost no cost.
+
+**4. A small model, distilled for this task, self-hosted on a GPU.**
+**Distillation** means fine-tuning a small open model (1-8B parameters) on
+thousands of examples of the big model's answers to this exact task, so the
+small model learns the format and reasoning it needs and nothing else.
+Served with an inference engine such as vLLM or TensorRT-LLM on a GPU in
+the same region as the app, a small model can produce its first token in
+roughly 20-50 ms and decode several hundred tokens per second, so a short
+headline in ~100 ms becomes possible. *Tradeoffs:* you now own a model
+(training data, evals, retraining when the big model or the data
+changes), GPU servers cost money even when idle (roughly $1-4 per hour per
+GPU on cloud providers, varying by GPU and contract), and the small model
+will be worse at unusual questions, so it should sit behind the router
+(ADR-075) with a fallback to the big model.
+
+**5. Quantization.** Storing model weights in 8-bit or 4-bit numbers
+(INT8, FP8, AWQ/GPTQ INT4) instead of 16-bit. Decoding is usually limited
+by how fast weights can be read from GPU memory, so smaller weights mean
+roughly 1.5-3x faster decode and a cheaper GPU. *Tradeoff:* a small
+accuracy loss that must be measured on your own evals; 4-bit hurts more
+than 8-bit.
+
+**6. Speculative decoding.** A tiny "draft" model guesses the next several
+tokens; the big model checks them all in one pass and keeps the ones it
+agrees with. When the draft is usually right (very common for formulaic
+text like ours), you get 2-3x faster decoding with **exactly the same
+output distribution** as the big model alone. Variants (Medusa, EAGLE) add
+extra prediction heads instead of a separate draft model. *Tradeoff:* only
+available when you control the serving stack; the speedup depends on how
+predictable the text is; more GPU memory.
+
+**7. Serve close to the user (edge / co-location).** Network distance is a
+fixed tax on every call: ~70-150 ms between continents, ~1-5 ms within a
+cloud region. Put the app, the data and the model in the same region (for
+this project: Cloud Run in us-west1 next to the model endpoint), and for
+the cached/precomputed answers, serve from a CDN or edge function near the
+user. Running a small model on the user's device (in-browser with WebGPU,
+or on a phone) removes the network entirely. *Tradeoff:* edge and device
+hardware only runs small models, and patient data should not be shipped to
+devices.
+
+**8. Faster hosted options.** Some providers offer premium fast tiers
+(Anthropic's fast mode runs Claude Opus 5.5 at up to ~2.5x the output speed
+for about 2x the price) and specialized inference chips that decode open
+models at 1,000+ tokens/second. These lower decode time a lot, but network
+and prefill still keep a full answer above 100 ms.
+
+**9. Generate fewer tokens.** The most underrated lever: latency scales
+with output length. Turning thinking down for simple routes, a strict
+answer format, and letting the UI show numbers instead of the model
+repeating them (as this project did: ~1,900 → ~550 output tokens) helps
+every option above.
+
+**What I'd build here, if sub-100 ms were a hard requirement:** a
+templated headline from the precomputed tool outputs (option 3, shown in
+<100 ms), precomputed full answers for the watch-list beneficiaries
+(option 1, ~5 ms), exact-match caching for everything else (already
+built), and the hosted model streaming the long tail at ~1 s to first
+word. A distilled, quantized small model with speculative decoding
+(options 4-6) only pays off at real scale, when GPU cost is spread over
+lots of traffic and there's a team to own the model.
+
+**Interview angle:** *"Can you get an LLM response under 100 ms?"* Not a
+freshly generated answer from a large hosted model: network + prefill +
+decode don't fit. You get there by not generating at request time
+(precompute, cache), by generating less (template the predictable part),
+or by owning a small, fast model near the user (distill, quantize,
+speculative decoding, co-locate) and accepting the cost of running it.
+Pick based on how predictable the questions are and how much traffic
+pays for the infrastructure.

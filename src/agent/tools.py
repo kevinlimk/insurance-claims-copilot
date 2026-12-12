@@ -17,6 +17,8 @@ table/column names.
 
 from __future__ import annotations
 
+import functools
+
 import duckdb
 
 from src.agent.guardrails import run_query_with_timeout, validate_sql
@@ -149,7 +151,12 @@ TOOL_DISPATCH = {
 }
 
 
+@functools.cache
 def build_tool_schemas() -> list[dict]:
+    """Built once per process. The SQL tool's description embeds the live
+    schema, which used to be re-queried on every question; it is also part
+    of the prompt-cache prefix, so it must be byte-identical every time
+    (ADR-073). Callers must not mutate the returned list."""
     return [
         {
             "name": "query_claims_db",

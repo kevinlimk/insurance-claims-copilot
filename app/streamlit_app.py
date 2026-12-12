@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import streamlit as st
 
 from app.components import (
+    DASHBOARD_PANEL_HEIGHT,
     inject_dashboard_css,
     render_agent_dashboard,
     render_codes,
@@ -102,11 +103,16 @@ with tab_agent:
         if not api_key:
             st.error("Add an Anthropic API key (key button, top right) to run the live agent.")
         else:
-            from src.agent.agent import run_agent
+            from app.streaming import stream_answer
 
-            with st.spinner("Running agent..."):
-                st.session_state["agent_result"] = run_agent(question, api_key=api_key)
+            # Stream into a layout shaped like the dashboard, then rerun so
+            # the finished page is the dashboard alone, still one screen.
+            st.session_state.pop("agent_result", None)
+            result = stream_answer(question, api_key, panel_height=DASHBOARD_PANEL_HEIGHT)
+            if result is not None:
+                st.session_state["agent_result"] = result
                 st.session_state["agent_question"] = question
+                st.rerun()
 
     # Kept in session state so the answer survives reruns (opening a
     # popover, switching tabs) instead of disappearing.

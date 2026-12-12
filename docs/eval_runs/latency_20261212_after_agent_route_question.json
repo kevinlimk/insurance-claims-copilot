@@ -1,0 +1,86 @@
+{
+  "question": "How many beneficiaries had CHF in 2009?",
+  "at": "2026-12-12T21:49:38+00:00",
+  "modes": {
+    "copilot_cold": {
+      "summary": {
+        "runs": 3,
+        "latency_s": {
+          "p50": 3.84,
+          "min": 3.83,
+          "max": 3.96,
+          "mean": 3.877
+        },
+        "ttft_s": {
+          "p50": 3.82,
+          "min": 3.81,
+          "max": 3.94,
+          "mean": 3.857
+        },
+        "llm_calls": {
+          "p50": 3,
+          "min": 3,
+          "max": 3,
+          "mean": 3
+        },
+        "input_tokens": {
+          "p50": 447,
+          "min": 447,
+          "max": 447,
+          "mean": 447
+        },
+        "cache_read_input_tokens": {
+          "p50": 9030,
+          "min": 8789,
+          "max": 9030,
+          "mean": 8949.667
+        },
+        "output_tokens": {
+          "p50": 260,
+          "min": 250,
+          "max": 281,
+          "mean": 263.667
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 3.83,
+          "ttft_s": 3.81,
+          "llm_calls": 3,
+          "input_tokens": 447,
+          "cache_read_input_tokens": 8789,
+          "output_tokens": 260,
+          "route": "agent",
+          "tools": [
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 3.96,
+          "ttft_s": 3.94,
+          "llm_calls": 3,
+          "input_tokens": 447,
+          "cache_read_input_tokens": 9030,
+          "output_tokens": 281,
+          "route": "agent",
+          "tools": [
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 3.84,
+          "ttft_s": 3.82,
+          "llm_calls": 3,
+          "input_tokens": 447,
+          "cache_read_input_tokens": 9030,
+          "output_tokens": 250,
+          "route": "agent",
+          "tools": [
+            "query_claims_db"
+          ]
+        }
+      ]
+    }
+  },
+  "code": "this branch"
+}

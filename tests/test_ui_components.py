@@ -77,3 +77,11 @@ def test_split_answer(answer, summary, details):
     """The dashboard shows the summary large and the details small (ADR-061);
     markdown bold around the labels must not leak into either part."""
     assert components.split_answer(answer) == (summary, details)
+
+
+def test_card_body_drops_headings_the_card_header_already_shows():
+    title, section = "CHF Readmission Risk", "Risk Criteria"
+    assert components._strip_leading_heading(
+        "CHF Readmission Risk - Risk Criteria\n\nBody.", title, section) == "Body."
+    assert components._strip_leading_heading("# CHF Readmission Risk\n\n## Risk Criteria\nBody.", title, section) == "Body."
+    assert components._strip_leading_heading("# Other heading\nBody.", title, section) == "# Other heading\nBody."

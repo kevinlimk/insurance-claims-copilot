@@ -424,8 +424,13 @@ def _strip_leading_heading(text: str, title: str, section: str) -> str:
     already shows."""
     text = text.lstrip()
     first, _, rest = text.partition("\n")
-    if first.strip().lstrip("# ").strip() == f"{title} - {section}":
-        return rest.lstrip()
+    first_clean = first.strip().lstrip("# ").strip()
+    # Either the "<title> - <section>" context line, or a markdown heading
+    # repeating the card's title or section (the card header shows both).
+    if first_clean == f"{title} - {section}" or (
+            first.lstrip().startswith("#") and first_clean in {title, section}):
+        return _strip_leading_heading(rest, title, section) if rest.strip() else ""
+    return text
     return text
 
 
@@ -558,12 +563,17 @@ def _run_kpi(result: dict, col) -> None:
     usage, trace = result["usage"], result["trace"]
     errors = sum(1 for s in trace if s.get("is_error"))
     tools = ", ".join(dict.fromkeys(s["tool"] for s in trace)) or "none"
-    col.metric(
-        "Agent run", f"{result['latency_s']:.1f}s",
-        help=(f"{len(trace)} tool calls ({errors} failed): {tools}  \n"
-              f"{usage['llm_calls']} LLM calls · {usage['input_tokens']:,} input / "
-              f"{usage['output_tokens']:,} output tokens  \nModel: {result['model']}"),
-    )
+    lines = [f"Route: {result.get('route', 'agent')}"
+             + (" (served from answer cache)" if result.get("cache_hit") else "")]
+    if result.get("ttft_s") is not None:
+        lines.append(f"First words after {result['ttft_s']:.1f}s")
+    lines.append(f"{len(trace)} tool calls ({errors} failed): {tools}")
+    lines.append(f"{usage.get('llm_calls', 0)} LLM calls · {usage.get('input_tokens', 0):,} input "
+                 f"(+{usage.get('cache_read_input_tokens', 0):,} from prompt cache) / "
+                 f"{usage.get('output_tokens', 0):,} output tokens")
+    lines.append(f"Model: {result.get('model')}")
+    value = f"{result['latency_s']:.1f}s" if result["latency_s"] >= 0.1 else f"{result['latency_s'] * 1000:.0f} ms"
+    col.metric("Answered in", value, help="  \n".join(lines))
 
 
 DASHBOARD_PANEL_HEIGHT = 420
@@ -621,7 +631,7 @@ def render_agent_dashboard(result: dict, cutoffs: dict | None = None) -> None:
     summary, details = split_answer(result["answer"])
     if importance:
         c_answer, c_shap, c_side = st.columns([4, 5, 3])
-    elif risk or sql_vis is not None:
+    elif risk or sql_vis is not None or docs_step:
         c_answer, c_side = st.columns([5, 7])
         c_shap = None
     else:
@@ -647,6 +657,12 @@ def render_agent_dashboard(result: dict, cutoffs: dict | None = None) -> None:
             elif sql_vis is not None:
                 st.markdown("**Claims query result**", help="Hover bars for values; the table and SQL are under *Claims data* below.")
                 st.altair_chart(sql_chart(sql_df, height=DASHBOARD_PANEL_HEIGHT - 110), width="stretch")
+            elif docs_step:
+                # Nothing to chart: the guideline passages are the evidence,
+                # so they take the panel (scrolling inside it if long).
+                st.markdown("**Guideline passages**", help="Retrieved by search_reference_docs; "
+                            "distance is semantic distance to your question (lower is closer).")
+                render_reference_docs(docs_step["result"])
 
     # 3. Secondary details, one click away
     buttons = []

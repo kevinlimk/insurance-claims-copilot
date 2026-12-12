@@ -19,10 +19,19 @@ DB_PATH = PROCESSED_DIR / "insurance_claims.duckdb"
 CHROMA_DIR = PROCESSED_DIR / "chroma_db"
 MODEL_PATH = PROCESSED_DIR / "risk_model.json"
 CALIBRATION_PATH = PROCESSED_DIR / "risk_calibration.json"
+# Precomputed scores + SHAP for every beneficiary (ADR-070).
+RISK_CACHE_PATH = PROCESSED_DIR / "risk_cache.parquet"
+# Whole-answer cache (ADR-074). Its own directory so a read-only data
+# volume can still be mounted at PROCESSED_DIR in a container.
+ANSWER_CACHE_PATH = Path(os.environ.get("COPILOT_CACHE_DIR", PROCESSED_DIR)) / "answer_cache.sqlite3"
+ANSWER_CACHE_TTL_S = int(os.environ.get("COPILOT_ANSWER_CACHE_TTL_S", 24 * 3600))
 
 # One place to change the Claude model for the agent, RAG generation,
 # note generation and the LLM judge.
 CLAUDE_MODEL = os.environ.get("COPILOT_CLAUDE_MODEL", "claude-sonnet-5-5")
+# The small, fast model used to route questions and to answer the simple
+# ones (ADR-075). Sonnet stays the writer for anything that needs judgment.
+FAST_MODEL = os.environ.get("COPILOT_FAST_MODEL", "claude-haiku-5-5")
 
 # The Anthropic API key can arrive under two names. ANTHROPIC_API_KEY is
 # the SDK's standard name and what Docker/Cloud Run set. Some hosting
