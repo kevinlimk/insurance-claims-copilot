@@ -55,16 +55,52 @@ def execute_tool(name: str, tool_input: dict) -> tuple[dict, bool]:
         return {"error": f"{type(e).__name__}: {e}"}, True
 
 
-def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None) -> dict:
-    """Returns the answer, the full tool trace, and token usage/latency so
-    every run can be costed and monitored (ADR-047)."""
+def new_usage() -> dict:
+    return {"llm_calls": 0, "input_tokens": 0, "output_tokens": 0,
+            "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
 
+
+def add_usage(usage: dict, response) -> None:
+    """Accumulate one response's token counts. input_tokens counts only the
+    uncached part of the prompt; the cached part is reported separately as
+    cache reads (billed at ~10%) and cache writes (billed at ~125%), so
+    total prompt size = input + cache_read + cache_creation (ADR-073)."""
+    usage["llm_calls"] += 1
+    u = getattr(response, "usage", None)
+    for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+        usage[key] = usage.get(key, 0) + (getattr(u, key, 0) or 0)
+    usage.setdefault("stop_reasons", []).append(getattr(response, "stop_reason", None))
+
+
+def cached_system(text: str) -> list[dict]:
+    """The system prompt as a content block with a cache breakpoint.
+
+    Tools render before the system prompt, so this one breakpoint caches
+    tools + system together: ~6k tokens that are byte-identical on every
+    request. Anything that varies per request (the question, tool results)
+    comes after it, in `messages`, so it never invalidates the prefix."""
+    return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+
+def iter_agent(user_question: str, max_turns: int = 5, api_key: str | None = None, stream: bool = True):
+    """The ReAct tool loop as a generator of events (ADR-071):
+
+    - ("text", delta): answer text as the model writes it
+    - ("discard_text", None): the text so far was a preamble before a tool
+      call, not the answer, so a UI should clear it
+    - ("tool", step): a tool finished; step is the trace entry
+    - ("done", result): the final result dict (same shape as run_agent)
+
+    stream=False makes one blocking request per turn instead (used by the
+    evals and tests, which only need the final result).
+    """
     client = make_client(api_key)
     messages = [{"role": "user", "content": user_question}]
     tools = build_tool_schemas()
     trace = []
-    usage = {"llm_calls": 0, "input_tokens": 0, "output_tokens": 0}
+    usage = new_usage()
     started = time.perf_counter()
+    first_text_at = None
 
     def _result(answer: str) -> dict:
         return {
@@ -72,23 +108,38 @@ def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None
             "trace": trace,
             "usage": usage,
             "latency_s": round(time.perf_counter() - started, 2),
+            "ttft_s": round(first_text_at - started, 2) if first_text_at else None,
             "model": CLAUDE_MODEL,
+            "route": "agent",
         }
 
     for _ in range(max_turns):
-        response = client.messages.create(
+        request = dict(
             model=CLAUDE_MODEL,
             max_tokens=8000,  # thinking tokens count toward this cap (ADR-051)
-            system=SYSTEM_PROMPT,
+            system=cached_system(SYSTEM_PROMPT),
             tools=tools,
             messages=messages,
+            # Second breakpoint, placed automatically on the last message:
+            # turn N+1 of the loop re-sends turns 1..N unchanged, so they
+            # are read from cache instead of being processed again.
+            cache_control={"type": "ephemeral"},
         )
-        usage["llm_calls"] += 1
-        response_usage = getattr(response, "usage", None)
-        usage["input_tokens"] += getattr(response_usage, "input_tokens", 0) or 0
-        usage["output_tokens"] += getattr(response_usage, "output_tokens", 0) or 0
+        if stream:
+            streamed_text = False
+            with client.messages.stream(**request) as s:
+                for event in s:
+                    if event.type == "content_block_delta" and event.delta.type == "text_delta":
+                        streamed_text = True
+                        if first_text_at is None:
+                            first_text_at = time.perf_counter()
+                        yield ("text", event.delta.text)
+                response = s.get_final_message()
+        else:
+            response = client.messages.create(**request)
+            streamed_text = False
+        add_usage(usage, response)
         stop_reason = getattr(response, "stop_reason", None)
-        usage.setdefault("stop_reasons", []).append(stop_reason)
         messages.append({"role": "assistant", "content": response.content})
 
         tool_uses = [b for b in response.content if b.type == "tool_use"]
@@ -98,16 +149,24 @@ def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None
                 answer += "\n\n[Answer cut off: the model hit its max_tokens limit.]"
             elif stop_reason == "refusal":
                 answer = answer or "The model declined to answer this request."
-            return _result(answer)
+            if answer and first_text_at is None:
+                first_text_at = time.perf_counter()
+            yield ("done", _result(answer))
+            return
+        if streamed_text:
+            first_text_at = None
+            yield ("discard_text", None)
 
         tool_results = []
         for block in tool_uses:
             tool_started = time.perf_counter()
             result, is_error = execute_tool(block.name, block.input)
-            trace.append({
+            step = {
                 "tool": block.name, "input": block.input, "result": result, "is_error": is_error,
                 "latency_s": round(time.perf_counter() - tool_started, 3),
-            })
+            }
+            trace.append(step)
+            yield ("tool", step)
             tool_results.append({
                 "type": "tool_result",
                 "tool_use_id": block.id,
@@ -116,7 +175,17 @@ def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None
             })
         messages.append({"role": "user", "content": tool_results})
 
-    return _result("Max turns reached without a final answer.")
+    yield ("done", _result("Max turns reached without a final answer."))
+
+
+def run_agent(user_question: str, max_turns: int = 5, api_key: str | None = None) -> dict:
+    """Returns the answer, the full tool trace, and token usage/latency so
+    every run can be costed and monitored (ADR-047). Non-streaming; the
+    app uses src.agent.copilot.answer_stream instead."""
+    for kind, payload in iter_agent(user_question, max_turns, api_key, stream=False):
+        if kind == "done":
+            return payload
+    raise RuntimeError("iter_agent ended without a result")
 
 
 if __name__ == "__main__":

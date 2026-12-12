@@ -107,11 +107,10 @@ with tab_agent:
         if not api_key:
             st.error("Add an Anthropic API key in the sidebar to run the live agent.")
         else:
-            from src.agent.agent import run_agent
+            from app.streaming import stream_answer
 
-            with st.spinner("Running agent..."):
-                st.session_state["agent_result"] = run_agent(question, api_key=api_key)
-                st.session_state["agent_question"] = question
+            st.session_state["agent_result"] = stream_answer(question, api_key)
+            st.session_state["agent_question"] = question
 
     # Kept in session state so the answer survives reruns (expanding the
     # trace, switching tabs) instead of disappearing.

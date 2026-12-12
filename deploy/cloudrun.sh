@@ -35,6 +35,10 @@ for f in insurance_claims.duckdb risk_model.json risk_calibration.json chroma_db
     exit 1
   fi
 done
+if [ ! -e "data/processed/risk_cache.parquet" ]; then
+  echo "Warning: no data/processed/risk_cache.parquet - risk scores will be computed live (~50-200 ms each)." >&2
+  echo "         Build it with: python -m src.model.precompute (ADR-070)" >&2
+fi
 
 echo "==> Project ${PROJECT_ID}, region ${REGION}, image ${IMAGE}"
 gcloud config set project "${PROJECT_ID}" >/dev/null
