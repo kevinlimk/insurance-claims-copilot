@@ -2315,6 +2315,97 @@ key; a live agent run on the deployed app is the next check.
 
 ---
 
+## ADR-061: One-screen dashboard: headline facts visible, detail on hover or one click away
+
+**Phase:** Demo UX (Part 2) · **Property:** easy to read, honest about detail
+
+**What was wrong:** After ADR-060 the facts were drawn as charts, but the
+agent tab still stacked a long answer beside a long column of panels. On
+Kevin's 14-inch MacBook (a browser viewport of about 1512x860 CSS pixels)
+the SHAP chart started below the fold, and the answer repeated the SHAP
+table and the policy tiers that the charts already showed.
+
+**The concept: information hierarchy (overview first, details on
+demand).** This is the classic rule for dashboards (Shneiderman's
+"overview first, zoom and filter, then details on demand", and how a
+Tableau dashboard is built): decide what the reader needs in the first
+five seconds, show only that, and make everything else reachable without
+leaving the screen. Three tiers:
+
+| Tier | What | How it's shown |
+|---|---|---|
+| Headline | Probability, x base rate, risk band, total claims paid, run time | KPI tiles across the top |
+| Primary evidence | The answer's summary, the SHAP waterfall, where the score sits, claims paid by year | Equal-height panels in one row |
+| Secondary | Caveats and explanations; exact values; guideline text and the tier table; the SQL and its raw rows; the SHAP table; the tool trace and tokens | **Hover:** `?` tooltips on every tile and panel title, and chart tooltips on every bar. **One click:** a row of popover buttons under the panels |
+
+Why hover for some and click for others: a tooltip disappears when the
+mouse moves, so it suits a sentence or a number (what a band means, a
+bar's exact SHAP value, the token count). A table or a page of policy
+text needs to stay open while you read it, so it goes in a popover.
+That's the same split Tableau makes between mark tooltips and
+click-through detail.
+
+**What changed:**
+- **Layout fits 1512x860 with no page scroll**, checked with headless
+  Chromium at that viewport (the page's scroll height equals the viewport
+  height) for a risk question, a SQL-only question and the tools tab.
+  Panels have a fixed height; if an answer is longer it scrolls *inside*
+  its panel instead of pushing the charts down.
+- **The layout adapts to what the agent called.** SHAP present: answer,
+  waterfall, risk and cost side by side. Only a chartable SQL result:
+  answer beside the chart. Nothing chartable: the answer alone. KPI tiles
+  show only what this run produced.
+- **The sidebar is gone.** The API key and the About text moved into two
+  small header popovers, giving back about 300px of width.
+- **Tighter page chrome** with a few lines of CSS (smaller title and
+  padding) in `app/components.py`.
+- **The tools tab uses sub-tabs** (risk profile, guideline search, SQL,
+  codes and notes), so each tool gets the whole screen rather than one
+  long scrolling page.
+- **The answer asks for its own hierarchy.** The system prompt now asks
+  for a `Summary:` line (at most three sentences) then `Details:` (at
+  most six bullets), under 200 words, and not to reproduce tables the app
+  already draws. The dashboard shows the summary at full size and the
+  details small beneath it. `split_answer()` falls back to the first
+  paragraph for answers that don't follow the format, and is unit-tested.
+
+- **Streaming (ADR-071) keeps the same shape.** While an answer is being
+  written, it streams into a fixed-height panel where the answer panel
+  will sit, with the route and tool progress beside it. When it finishes,
+  the page reruns once and shows the finished dashboard. So the page
+  never grows past one screen mid-answer and never jumps. The route,
+  time to first words and prompt-cache token counts sit in the "Answered
+  in" tile's tooltip. When nothing in a run can be charted (a
+  policy-only question), the guideline passages take the evidence panel
+  instead of leaving it empty.
+
+**Why change the prompt now (ADR-060 deliberately didn't).** A prompt
+change can change tool choice, so the tool-selection eval (ADR-047) was
+re-run on the new prompt before merging
+(`docs/eval_runs/tool_selection_20261212T213109Z_run4_summary_details_prompt.json`):
+**22/22 again**, same as the previous baseline (run 3), with total output
+tokens down 16% (14,204 to 11,922) and the slowest case down from 15.8s
+to 12.5s; median latency unchanged at 4.0s. This is the "eval gate" habit: any prompt change is a
+model change and gets the same regression check. A side effect worth
+noting: the demo's risk question went from 21s in Kevin's screenshot to
+about 11s in the live run used to check this layout, because output
+tokens are generated one at a time and a long answer is slow to write.
+
+**Interview angle:**
+- *"How do you design a dashboard for a busy reader?"* Overview first,
+  details on demand: headline numbers, then the two or three charts that
+  justify them, then everything else behind hover and click. Test it at
+  the real screen size, not on a big monitor.
+- *"Why not just show everything?"* Every extra element competes for
+  attention; detail that's always visible hides the one number that
+  matters. Detail that's one hover away costs nothing when you don't need
+  it.
+- *"Isn't hiding caveats risky?"* The headline tiles carry their caveat in
+  a `?` tooltip right next to the number, and the band tile says outright
+  that it is not the policy tier. Hidden is different from removed.
+- *"You changed the prompt for a UI reason. How did you know it didn't
+  break anything?"* Re-ran the tool-selection eval and compared it with
+  the stored baseline before merging.
 # Part 3: Latency and cost (December 2026)
 
 *(ADR-061 to ADR-069 are reserved for the demo UI work running in parallel.)*
