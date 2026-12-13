@@ -48,3 +48,7 @@ chroma_db/
 ## Logs
 *.log
 eval_results/
+
+## Raw eval outputs (contain synthetic claim data from data/processed; summaries
+## worth keeping go in docs/eval_runs/)
+eval_results/

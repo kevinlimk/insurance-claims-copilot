@@ -19,14 +19,13 @@ src/generation/merge_pilot_notes.py).
 from __future__ import annotations
 
 import json
-import os
 import random
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-from src.config import CLAUDE_MODEL
+from src.config import CLAUDE_MODEL, get_api_key, make_client, response_text
 
 PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
 PROMPTS_PATH = PROCESSED_DIR / "claim_note_prompts.jsonl"
@@ -154,15 +153,14 @@ def build_prompt(claim: dict, persona_idx: int) -> str:
 
 
 def call_api(prompt: str) -> str:
-    import anthropic  # imported lazily so this module loads without the dep installed
 
-    client = anthropic.Anthropic()
+    client = make_client()
     response = client.messages.create(
         model=CLAUDE_MODEL,
-        max_tokens=200,
+        max_tokens=4000,  # thinking tokens count toward this cap (ADR-051)
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.content[0].text
+    return response_text(response)
 
 
 def main() -> None:
@@ -173,7 +171,7 @@ def main() -> None:
     for i, claim in enumerate(claims):
         prompt = build_prompt(claim, i)
         record = {**claim, "prompt": prompt, "prompt_version": "v1"}
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        if get_api_key():
             record["note_text"] = call_api(prompt)
             record["generation_method"] = f"anthropic_api:{CLAUDE_MODEL}"
         records.append(record)
@@ -187,7 +185,7 @@ def main() -> None:
     if n_with_notes:
         print(f"{n_with_notes} notes generated via API")
     else:
-        print("No ANTHROPIC_API_KEY set - prompts written without notes. "
+        print("No API key set (ANTHROPIC_API_KEY or COPILOT_ANTHROPIC_API_KEY) - prompts written without notes. "
               "See docs/DECISIONS.md for how the initial pilot batch was generated instead.")
 
 

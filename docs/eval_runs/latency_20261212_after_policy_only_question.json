@@ -1,0 +1,86 @@
+{
+  "question": "What does our underwriting guidance say about CHF readmission risk?",
+  "at": "2026-12-12T21:49:23+00:00",
+  "modes": {
+    "copilot_cold": {
+      "summary": {
+        "runs": 3,
+        "latency_s": {
+          "p50": 3.49,
+          "min": 3.23,
+          "max": 3.68,
+          "mean": 3.467
+        },
+        "ttft_s": {
+          "p50": 2.25,
+          "min": 2.03,
+          "max": 2.47,
+          "mean": 2.25
+        },
+        "llm_calls": {
+          "p50": 2,
+          "min": 2,
+          "max": 2,
+          "mean": 2
+        },
+        "input_tokens": {
+          "p50": 1217,
+          "min": 1217,
+          "max": 1217,
+          "mean": 1217
+        },
+        "cache_read_input_tokens": {
+          "p50": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        "output_tokens": {
+          "p50": 424,
+          "min": 398,
+          "max": 445,
+          "mean": 422.333
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 3.68,
+          "ttft_s": 2.47,
+          "llm_calls": 2,
+          "input_tokens": 1217,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 424,
+          "route": "policy_only",
+          "tools": [
+            "search_reference_docs"
+          ]
+        },
+        {
+          "latency_s": 3.23,
+          "ttft_s": 2.03,
+          "llm_calls": 2,
+          "input_tokens": 1217,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 398,
+          "route": "policy_only",
+          "tools": [
+            "search_reference_docs"
+          ]
+        },
+        {
+          "latency_s": 3.49,
+          "ttft_s": 2.25,
+          "llm_calls": 2,
+          "input_tokens": 1217,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 445,
+          "route": "policy_only",
+          "tools": [
+            "search_reference_docs"
+          ]
+        }
+      ]
+    }
+  },
+  "code": "this branch"
+}

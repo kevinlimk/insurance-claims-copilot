@@ -1,0 +1,409 @@
+{
+  "question": "What's the risk score for beneficiary 35F495900193DFA9, what's driving it, and what does underwriting policy say we should do about that tier?",
+  "at": "2026-12-12T21:50:42+00:00",
+  "code": "this branch",
+  "notes": "agent_loop measured at the first commit of this branch (prompt caching on, same loop as main). The other modes were re-measured after the writer prompt adopted the Summary/Details answer format; numbers from before that change were copilot_cold p50 5.61 s total / 1.26 s first words, 641 output tokens.",
+  "modes": {
+    "evidence_panel": {
+      "live_model": {
+        "p50_ms": 173.19,
+        "p95_ms": 188.389,
+        "runs": 20
+      },
+      "precomputed": {
+        "p50_ms": 43.102,
+        "p95_ms": 47.365,
+        "runs": 20
+      }
+    },
+    "agent_loop": {
+      "summary": {
+        "runs": 5,
+        "latency_s": {
+          "p50": 16.54,
+          "min": 14.33,
+          "max": 23.0,
+          "mean": 17.408
+        },
+        "ttft_s": {
+          "p50": 16.54,
+          "min": 14.33,
+          "max": 23.0,
+          "mean": 17.408
+        },
+        "llm_calls": {
+          "p50": 3,
+          "min": 3,
+          "max": 5,
+          "mean": 3.6
+        },
+        "input_tokens": {
+          "p50": 8,
+          "min": 8,
+          "max": 12,
+          "mean": 9.2
+        },
+        "cache_read_input_tokens": {
+          "p50": 15100,
+          "min": 15088,
+          "max": 31776,
+          "mean": 19939.6
+        },
+        "output_tokens": {
+          "p50": 2250,
+          "min": 1905,
+          "max": 2894,
+          "mean": 2305.2
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 23.0,
+          "ttft_s": 23.0,
+          "llm_calls": 5,
+          "input_tokens": 12,
+          "cache_read_input_tokens": 31776,
+          "output_tokens": 2894,
+          "route": "agent",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db",
+            "search_reference_docs"
+          ]
+        },
+        {
+          "latency_s": 16.49,
+          "ttft_s": 16.49,
+          "llm_calls": 3,
+          "input_tokens": 8,
+          "cache_read_input_tokens": 15100,
+          "output_tokens": 2250,
+          "route": "agent",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 14.33,
+          "ttft_s": 14.33,
+          "llm_calls": 3,
+          "input_tokens": 8,
+          "cache_read_input_tokens": 15094,
+          "output_tokens": 1905,
+          "route": "agent",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 16.68,
+          "ttft_s": 16.68,
+          "llm_calls": 3,
+          "input_tokens": 8,
+          "cache_read_input_tokens": 15088,
+          "output_tokens": 2340,
+          "route": "agent",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 16.54,
+          "ttft_s": 16.54,
+          "llm_calls": 4,
+          "input_tokens": 10,
+          "cache_read_input_tokens": 22640,
+          "output_tokens": 2137,
+          "route": "agent",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        }
+      ]
+    },
+    "copilot_cold": {
+      "summary": {
+        "runs": 5,
+        "latency_s": {
+          "p50": 4.88,
+          "min": 4.49,
+          "max": 5.32,
+          "mean": 4.914
+        },
+        "ttft_s": {
+          "p50": 1.28,
+          "min": 1.17,
+          "max": 1.37,
+          "mean": 1.268
+        },
+        "llm_calls": {
+          "p50": 1,
+          "min": 1,
+          "max": 1,
+          "mean": 1
+        },
+        "input_tokens": {
+          "p50": 3956,
+          "min": 3956,
+          "max": 3956,
+          "mean": 3956
+        },
+        "cache_read_input_tokens": {
+          "p50": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        "output_tokens": {
+          "p50": 550,
+          "min": 473,
+          "max": 561,
+          "mean": 534.8
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 5.16,
+          "ttft_s": 1.28,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 561,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 4.49,
+          "ttft_s": 1.17,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 530,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 4.88,
+          "ttft_s": 1.2,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 550,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 4.72,
+          "ttft_s": 1.32,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 473,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 5.32,
+          "ttft_s": 1.37,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 560,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        }
+      ]
+    },
+    "copilot_cached": {
+      "summary": {
+        "runs": 5,
+        "latency_s": {
+          "p50": 0.001,
+          "min": 0.001,
+          "max": 0.001,
+          "mean": 0.001
+        },
+        "ttft_s": {
+          "p50": 0.001,
+          "min": 0.001,
+          "max": 0.001,
+          "mean": 0.001
+        },
+        "llm_calls": {
+          "p50": 1,
+          "min": 1,
+          "max": 1,
+          "mean": 1
+        },
+        "input_tokens": {
+          "p50": 3956,
+          "min": 3956,
+          "max": 3956,
+          "mean": 3956
+        },
+        "cache_read_input_tokens": {
+          "p50": 0,
+          "min": 0,
+          "max": 0,
+          "mean": 0
+        },
+        "output_tokens": {
+          "p50": 563,
+          "min": 563,
+          "max": 563,
+          "mean": 563
+        }
+      },
+      "runs": [
+        {
+          "latency_s": 0.001,
+          "ttft_s": 0.001,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 563,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 0.001,
+          "ttft_s": 0.001,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 563,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 0.001,
+          "ttft_s": 0.001,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 563,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 0.001,
+          "ttft_s": 0.001,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 563,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        },
+        {
+          "latency_s": 0.001,
+          "ttft_s": 0.001,
+          "llm_calls": 1,
+          "input_tokens": 3956,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 563,
+          "route": "beneficiary_risk",
+          "tools": [
+            "predict_risk",
+            "get_feature_importance",
+            "search_reference_docs",
+            "search_reference_docs",
+            "query_claims_db",
+            "query_claims_db"
+          ]
+        }
+      ]
+    }
+  }
+}

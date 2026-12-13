@@ -106,11 +106,14 @@ python -m src.cleaning.clean_reference
 python -m src.database.build_db
 python -m src.rag.build_vector_store
 python -m src.model.train
+python -m src.model.precompute     # scores + SHAP for every beneficiary, ~5 min (ADR-070)
 
 streamlit run app/streamlit_app.py
 ```
 
 The first two commands download and clean CMS DE-SynPUF Sample 1 (beneficiary summary, inpatient, outpatient, prescription drug events — ~776MB, ~6.8M rows) into `data/raw/` and `data/processed/`, both gitignored. The next two do the same for the ICD-9-CM and HCPCS Level II reference tables, and print a coverage report showing what share of codes actually used in the claims data resolve against each reference table. The next builds `data/processed/insurance_claims.duckdb` — the SQL tool backend Phase 9's agent queries against — from the cleaned Parquet files, rebuilt fresh on every run. The next chunks the guideline docs by section and embeds them into a Chroma vector store at `data/processed/chroma_db/` — the retrieval half of Phase 8/9's document-search tool — using Chroma's bundled local embedding model (no API key needed). `train` builds the XGBoost risk model. All scripts skip/overwrite deterministically, so re-running them is safe.
+
+`precompute` scores and explains all 112,754 beneficiaries in one batch so the app reads a stored row instead of running the model per request. It is stamped with the model's fingerprint: rerun it after every `train`, or the app ignores the stale table and falls back to live scoring.
 
 **Already built the data before Part 2?** Re-run `python -m src.model.train`: the risk model now also writes `data/processed/risk_calibration.json`, which `predict_risk` needs.
 
@@ -156,11 +159,14 @@ The suite builds a small synthetic fixture database with the real pipeline code 
 | Retrieval doc accuracy @3 | **100%** dev (14/14), **100%** held-out test (13/13) | `python -m src.eval.retrieval_eval`, 38 labeled questions split dev/test (ADR-045) |
 | Retrieval section recall @3 / accuracy @1 | **100% / 75%** dev, **100% / 53.8%** test | Same run; recall@3 is what reaches the LLM |
 | Out-of-scope refusal | **100%** dev (5/5), **83.3%** test (5/6); 0% in-scope wrongly refused | Threshold 1.163 tuned on dev only (`--tune`); the one test miss is a near-domain question, see ADR-045 |
-| Claim note groundedness | **87.5%** (7/8 sampled) | Manually judged against the exact LLM-as-judge rubric in `src/eval/groundedness_eval.py`, no API key available — see `docs/DECISIONS.md` ADR-037 for the one real failure found and why it's genuine, not a nitpick |
+| Claim note groundedness | **63% (19/30) free of fabricated facts**; 0–1/30 strictly grounded | LLM judge (`claude-sonnet-5-5`, structured outputs) over all 30 notes, `python -m src.eval.groundedness_eval`. Agrees with the 8 earlier hand labels 8/8 on fabrication (1/8 with the original strict rubric); two runs flag the same 11 notes. Most fabrications describe CPT codes missing from the reference table. See ADR-052 |
 | Risk model calibration | **Brier 0.205 → 0.082**; mean predicted 0.418 → 0.099 (actual 0.100) | `python -m src.model.train`, held-out test split, isotonic calibration — see ADR-041 |
-| Agent tool-selection accuracy | **Not yet measured** | 22-case harness incl. adversarial cases (`src/eval/tool_selection_eval.py`, ADR-047) — requires the live agent loop to run — a manual proxy would be circular (the labels are our own judgment), so this is left as an honest, explicit gap rather than faked |
+| Agent tool-selection accuracy | **22/22** (first run 20/22: both misses were grader bugs, fixed and unit-tested) | `python -m src.eval.tool_selection_eval` against the live agent, 22 cases incl. 4 adversarial; 0 forbidden tool calls; ≈ $0.025 and median 4.0 s per question. See ADR-053 |
+| Demo question latency | First words **14.9 s → 1.28 s**, full answer **14.9 s → 4.88 s** (p50, 5 runs each); repeat question **~1 ms**; score + SHAP panel **173 → 43 ms**; ~$0.057 → ~$0.013 per question | `python -m src.eval.latency_benchmark`, before = `main` in a separate worktree, same data and day. Router + fixed plan + one streamed call, precomputed scores, prompt and answer caching. See ADR-070 to ADR-077 |
 
-Full reasoning, including the one groundedness failure found and why tool-selection couldn't be validated the same way as the others, is in `docs/DECISIONS.md` ADR-037.
+Full reasoning is in `docs/DECISIONS.md` (ADR-037 for the original hand-judged pass, ADR-050 to ADR-055 for the live runs, ADR-070 to ADR-077 for latency and cost). Per-run summaries are committed in `docs/eval_runs/`.
+
+**API key:** the code reads `ANTHROPIC_API_KEY`, or `COPILOT_ANTHROPIC_API_KEY` on platforms that reserve the standard name (ADR-050). The model is `COPILOT_CLAUDE_MODEL`, default `claude-sonnet-5-5`.
 
 ## Roadmap / Build Phases
 
@@ -175,7 +181,7 @@ Full reasoning, including the one groundedness failure found and why tool-select
 - [x] Phase 9 — Agentic tool-use layer
 - [x] Phase 10 — Classical risk model as a tool
 - [x] Phase 11 — Guardrails (SQL tool; RAG/risk-model tools and rate limiting not yet adversarially tested — see `docs/DECISIONS.md` ADR-036)
-- [x] Phase 12 — Evaluation harness (retrieval + groundedness measured; tool-selection harness built, not yet run — see Evaluation Results)
+- [x] Phase 12 — Evaluation harness (retrieval, groundedness and tool selection all measured live — see Evaluation Results)
 - [x] Phase 13 — Interface, deployment, packaging
 
 ## License

@@ -65,6 +65,28 @@ def test_feature_importance_units_are_labelled():
     assert len(result["top_contributors"]) == 5
 
 
+def test_feature_importance_adds_up_to_model_output():
+    """Base value + top contributors + the rest = the raw model score, so a
+    waterfall chart built from the tool output is exact (ADR-060)."""
+    result = predict.get_feature_importance(KNOWN_ID)
+    total = (
+        result["base_value_log_odds"]
+        + sum(c["shap_contribution"] for c in result["top_contributors"])
+        + result["other_features_contribution"]
+    )
+    assert total == pytest.approx(result["model_output_log_odds"], abs=1e-3)
+    raw = predict._load_model().predict(
+        predict._get_features(KNOWN_ID)[predict.FEATURE_COLUMNS], output_margin=True
+    )[0]
+    assert result["model_output_log_odds"] == pytest.approx(float(raw), abs=1e-3)
+
+
+def test_band_cutoffs():
+    cutoffs = predict.band_cutoffs()
+    assert 0 < cutoffs["base_rate"] < 1
+    assert cutoffs["top_25_pct"] <= cutoffs["top_10_pct"]
+
+
 def test_calibrate_and_band_helpers():
     calibration = {
         "isotonic_x": [0.0, 0.5, 1.0], "isotonic_y": [0.0, 0.1, 0.4],

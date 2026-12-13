@@ -17,13 +17,15 @@ table/column names.
 
 from __future__ import annotations
 
+import functools
+
 import duckdb
 
 from src.agent.guardrails import run_query_with_timeout, validate_sql
 from src.model.predict import get_feature_importance, predict_risk
 import re
 
-from src.rag.retrieve import answer as rag_answer
+from src.rag.retrieve import NO_MATCH_DISTANCE_THRESHOLD, NO_MATCH_MESSAGE, retrieve
 from src.rag.retrieve import search_claim_notes
 
 from src.config import DB_PATH
@@ -65,9 +67,40 @@ def query_claims_db(sql: str) -> dict:
     return {"columns": columns, "rows": rows, "row_count": len(rows), "truncated": truncated}
 
 
-def search_reference_docs(query: str) -> dict:
-    """Retrieve and answer from the underwriting guideline corpus (Phase 8's RAG loop)."""
-    return rag_answer(query)
+def search_reference_docs(query: str, k: int = 3) -> dict:
+    """Return the guideline passages closest to the query, with no LLM step.
+
+    This used to run Phase 8's full RAG loop (retrieve, then ask Claude to
+    write an answer) and hand the agent the chunks, the whole RAG prompt and
+    that answer. The agent is itself an LLM that reads the passages and
+    writes the final answer, so the inner call was a second paid model call
+    per search, ~4 s of latency, duplicated tokens, and spend that
+    run_agent()'s usage counter never saw. Measured in ADR-054.
+
+    The out-of-scope short-circuit stays: if nothing is close enough, the
+    agent is told so instead of being handed irrelevant passages.
+    """
+    chunks = retrieve(query, k=k)
+    if not chunks or chunks[0]["distance"] > NO_MATCH_DISTANCE_THRESHOLD:
+        return {
+            "query": query,
+            "chunks": [],
+            "answer": NO_MATCH_MESSAGE,
+            "generation_method": "no_match_threshold_short_circuit",
+        }
+    return {
+        "query": query,
+        "chunks": [
+            {
+                "id": c["id"],
+                "doc_title": c["metadata"].get("doc_title"),
+                "section": c["metadata"].get("section"),
+                "distance": round(c["distance"], 3),
+                "text": c["text"],
+            }
+            for c in chunks
+        ],
+    }
 
 
 _CODE_LIKE_RE = re.compile(r"^[A-Za-z0-9.]{3,7}$")
@@ -118,7 +151,12 @@ TOOL_DISPATCH = {
 }
 
 
+@functools.cache
 def build_tool_schemas() -> list[dict]:
+    """Built once per process. The SQL tool's description embeds the live
+    schema, which used to be re-queried on every question; it is also part
+    of the prompt-cache prefix, so it must be byte-identical every time
+    (ADR-073). Callers must not mutate the returned list."""
     return [
         {
             "name": "query_claims_db",

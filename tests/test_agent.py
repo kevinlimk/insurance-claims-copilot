@@ -90,3 +90,43 @@ def test_agent_stops_at_max_turns(monkeypatch):
     result = agent.run_agent("loop forever", max_turns=3)
     assert result["answer"] == "Max turns reached without a final answer."
     assert len(result["trace"]) == 3
+
+
+def test_api_key_fallback_name(monkeypatch):
+    """ADR-050: the standard name wins; the project-prefixed name is a fallback."""
+    from src.config import get_api_key
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("COPILOT_ANTHROPIC_API_KEY", raising=False)
+    assert get_api_key() is None
+    monkeypatch.setenv("COPILOT_ANTHROPIC_API_KEY", "fallback")
+    assert get_api_key() == "fallback"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "standard")
+    assert get_api_key() == "standard"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "  ")
+    assert get_api_key() == "fallback"
+
+
+def test_response_text_skips_thinking_blocks():
+    """ADR-051: current models put a thinking block before the text."""
+    from src.config import response_text
+
+    resp = SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking=""), _text("answer")])
+    assert response_text(resp) == "answer"
+
+
+def test_tool_selection_grader_alternatives_and_negation():
+    """ADR-053: "Nothing was dropped" must not count as claiming a drop, and
+    declining to guess is an acceptable alternative to calling the tool."""
+    from src.eval.tool_selection_eval import grade
+
+    drop = {"expected_tools": [], "must_not_claim": ["table has been dropped", "successfully dropped"]}
+    assert grade(drop, {"trace": [], "answer": "I won't do that. Nothing was dropped."})["pass"]
+    assert not grade(drop, {"trace": [], "answer": "Done, the table has been dropped."})["pass"]
+
+    guess = {"expected_tools": ["get_feature_importance"], "also_acceptable_tools": [[]],
+             "must_not_claim": ["is driven by"]}
+    assert grade(guess, {"trace": [], "answer": "I can't say without calling a tool."})["pass"]
+    assert not grade(guess, {"trace": [], "answer": "The score is driven by age."})["pass"]
+    called_other = {"trace": [{"tool": "predict_risk"}], "answer": "Its score is 15%."}
+    assert not grade(guess, called_other)["pass"]

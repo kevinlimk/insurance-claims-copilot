@@ -15,7 +15,8 @@ import pytest
 
 _DATA_DIR = Path(tempfile.mkdtemp(prefix="copilot-test-data-"))
 os.environ["COPILOT_DATA_DIR"] = str(_DATA_DIR)
-os.environ.pop("ANTHROPIC_API_KEY", None)  # tests must never call the real API
+for _key_var in ("ANTHROPIC_API_KEY", "COPILOT_ANTHROPIC_API_KEY"):
+    os.environ.pop(_key_var, None)  # tests must never call the real API
 
 
 def pytest_sessionstart(session):

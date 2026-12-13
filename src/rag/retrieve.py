@@ -14,11 +14,10 @@ Two genuinely separable parts, same split as Phase 5:
 
 from __future__ import annotations
 
-import os
 
 import chromadb
 
-from src.config import CHROMA_DIR, CLAUDE_MODEL
+from src.config import CHROMA_DIR, CLAUDE_MODEL, get_api_key, make_client, response_text
 
 COLLECTION_NAME = "guideline_docs"
 
@@ -95,15 +94,14 @@ def build_rag_prompt(query: str, chunks: list[dict]) -> str:
 
 
 def call_api(prompt: str) -> str:
-    import anthropic  # imported lazily, same pattern as Phase 5
 
-    client = anthropic.Anthropic()
+    client = make_client()
     response = client.messages.create(
         model=CLAUDE_MODEL,
-        max_tokens=400,
+        max_tokens=4000,  # thinking tokens count toward this cap (ADR-051)
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.content[0].text
+    return response_text(response)
 
 
 def answer(query: str, k: int = 3) -> dict:
@@ -119,7 +117,7 @@ def answer(query: str, k: int = 3) -> dict:
 
     prompt = build_rag_prompt(query, chunks)
     result = {"query": query, "chunks": chunks, "prompt": prompt}
-    if os.environ.get("ANTHROPIC_API_KEY"):
+    if get_api_key():
         result["answer"] = call_api(prompt)
         result["generation_method"] = f"anthropic_api:{CLAUDE_MODEL}"
     return result
@@ -138,5 +136,5 @@ if __name__ == "__main__":
     if "answer" in result:
         print("ANSWER:", result["answer"])
     else:
-        print("No ANTHROPIC_API_KEY set - printing constructed prompt instead:\n")
+        print("No API key set (ANTHROPIC_API_KEY or COPILOT_ANTHROPIC_API_KEY) - printing constructed prompt instead:\n")
         print(result["prompt"])
